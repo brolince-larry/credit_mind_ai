@@ -1,0 +1,23 @@
+# Python environment
+.venv/
+__pycache__/
+*.py[cod]
+
+# Secrets
+.env
+kaggle.json
+.kaggle/
+
+# Datasets
+data/raw/
+data/interim/ 
+data/processed/
+
+# Trained models
+/models/
+
+# Generated reports and charts
+artifacts/
+
+# Temporary files
+*.log

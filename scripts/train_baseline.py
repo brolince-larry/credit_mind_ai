@@ -8,6 +8,7 @@ import joblib
 import polars as pl
 
 from creditmind.models.default_prediction.baseline import train_baseline
+from creditmind.models.default_prediction.schema import FeatureSchema
 
 
 def main():
@@ -40,6 +41,7 @@ def main():
 
     output_path = output_dir / "baseline_lgbm.pkl"
     joblib.dump(model, output_path)
+    FeatureSchema.fit(df).save(output_dir / "feature_schema.json")
 
     print(f"\nModel saved -> {output_path.relative_to(PROJECT_ROOT)}")
 

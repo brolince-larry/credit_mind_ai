@@ -42,17 +42,8 @@ def prepare_xy(df):
 
     return X, y
 
-def train_baseline(df, random_state=42):
-    X, y = prepare_xy(df)
-
-    X_train, X_valid, y_train, y_valid = train_test_split(
-        X,
-        y,
-        test_size=0.2,
-        random_state=random_state,
-        stratify=y
-    )
-
+def fit_lgbm(X_train, y_train, X_stop, y_stop, random_state=42):
+    """One set of hyperparameters shared by every training script."""
     model = lgb.LGBMClassifier(
         objective="binary",
         n_estimators=500,
@@ -69,13 +60,30 @@ def train_baseline(df, random_state=42):
     model.fit(
         X_train,
         y_train,
-        eval_set=[(X_valid, y_valid)],
+        eval_X=X_stop,
+        eval_y=y_stop,
         eval_metric="auc",
         callbacks=[
             lgb.early_stopping(50),
             lgb.log_evaluation(50)
         ]
     )
+
+    return model
+
+
+def train_baseline(df, random_state=42):
+    X, y = prepare_xy(df)
+
+    X_train, X_valid, y_train, y_valid = train_test_split(
+        X,
+        y,
+        test_size=0.2,
+        random_state=random_state,
+        stratify=y
+    )
+
+    model = fit_lgbm(X_train, y_train, X_valid, y_valid, random_state)
 
     probabilities = model.predict_proba(X_valid)[:, 1]
 

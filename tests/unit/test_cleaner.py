@@ -1,0 +1,26 @@
+from creditmind.data.transformation.cleaner import clean_application
+
+
+def test_drops_impossible_incomes_and_reports_it(raw_applications):
+    clean, report = clean_application(raw_applications)
+    assert clean["SK_ID_CURR"].to_list() == [1, 2, 3]
+    assert report["rows_dropped_income_errors"] == 1
+
+
+def test_unemployed_placeholder_is_flagged_and_imputed(raw_applications):
+    clean, _ = clean_application(raw_applications)
+    assert clean["FLAG_UNEMPLOYED"].to_list() == [0, 1, 0]
+    # median of the two real values, -3652 and -730
+    assert clean["DAYS_EMPLOYED"][1] == -2191
+
+
+def test_missing_external_scores_are_flagged_before_filling(raw_applications):
+    clean, _ = clean_application(raw_applications)
+    assert clean["EXT_SOURCE_1_MISSING"].to_list() == [1, 0, 0]
+    assert clean["EXT_SOURCE_1"][0] == 0.5
+
+
+def test_family_sizes_are_capped(raw_applications):
+    clean, _ = clean_application(raw_applications)
+    assert clean["CNT_CHILDREN"].max() == 5
+    assert clean["CNT_FAM_MEMBERS"].max() == 6

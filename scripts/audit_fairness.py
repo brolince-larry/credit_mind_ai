@@ -121,9 +121,136 @@ def main():
 
     gender_report = pd.DataFrame(results)
 
-    print("\nGENDER FAIRNESS REPORT")
-    print(gender_report.to_string(index=False))
+        # Compare gender fairness across different thresholds
+    print("\nGENDER FAIRNESS BY THRESHOLD")
 
+    fairness_thresholds = [0.10, 0.15, 0.20, 0.25]
+
+    threshold_gender_results = []
+
+    for threshold in fairness_thresholds:
+
+        threshold_predictions = (
+            probabilities >= threshold
+        ).astype(int)
+
+        for group in gender.unique():
+
+            mask = gender == group
+
+            group_actual = y_valid[mask]
+            group_predictions = threshold_predictions[mask]
+
+            tn, fp, fn, tp = confusion_matrix(
+                group_actual,
+                group_predictions,
+                labels=[0, 1]
+            ).ravel()
+
+            threshold_gender_results.append({
+                "threshold": threshold,
+                "gender": group,
+                "applicants": len(group_actual),
+                "high_risk_rate": group_predictions.mean(),
+                "precision": tp / (tp + fp) if (tp + fp) else 0,
+                "recall": tp / (tp + fn) if (tp + fn) else 0,
+                "false_positive_rate": (
+                    fp / (fp + tn) if (fp + tn) else 0
+                ),
+                "false_negative_rate": (
+                    fn / (fn + tp) if (fn + tp) else 0
+                )
+            })
+
+    threshold_gender_report = pd.DataFrame(
+        threshold_gender_results
+    )
+
+    print(threshold_gender_report.to_string(index=False))
+        # Analyse fairness across age groups
+    print("\nAGE GROUP FAIRNESS BY THRESHOLD")
+
+    age = df["AGE_YEARS"].to_pandas().iloc[valid_idx]
+
+    age_groups = pd.cut(
+        age,
+        bins=[0, 25, 35, 45, 55, 65, 120],
+        labels=[
+            "Under 25",
+            "25-34",
+            "35-44",
+            "45-54",
+            "55-64",
+            "65+"
+        ],
+        right=False
+    )
+
+    age_threshold_results = []
+
+    for threshold in fairness_thresholds:
+
+        threshold_predictions = (
+            probabilities >= threshold
+        ).astype(int)
+
+        for group in age_groups.dropna().unique():
+
+            mask = (age_groups == group).to_numpy()
+
+            group_actual = y_valid[mask]
+            group_predictions = threshold_predictions[mask]
+
+            tn, fp, fn, tp = confusion_matrix(
+                group_actual,
+                group_predictions,
+                labels=[0, 1]
+            ).ravel()
+
+            age_threshold_results.append({
+        "threshold": threshold,
+        "age_group": group,
+        "applicants": len(group_actual),
+            "actual_defaults": int(group_actual.sum()),
+            "actual_default_rate": group_actual.mean(),
+            "high_risk_rate": group_predictions.mean(),
+            "precision": tp / (tp + fp) if (tp + fp) else 0,
+            "recall": tp / (tp + fn) if (tp + fn) else 0,
+            "false_positive_rate": (
+             fp / (fp + tn) if (fp + tn) else 0
+         ),
+         "false_negative_rate": (
+              fn / (fn + tp) if (fn + tp) else 0
+         ),
+        "auc": (
+        roc_auc_score(group_actual, probabilities[mask])
+        if len(np.unique(group_actual)) > 1 else np.nan
+        )
+    })
+
+    age_report = pd.DataFrame(age_threshold_results)
+
+    print(age_report.to_string(index=False))
+        # Save fairness audit reports
+    artifacts_dir = PROJECT_ROOT / "artifacts"
+    artifacts_dir.mkdir(exist_ok=True)
+
+    threshold_report.to_csv(
+        artifacts_dir / "threshold_sensitivity_report.csv",
+        index=False
+    )
+
+    threshold_gender_report.to_csv(
+        artifacts_dir / "gender_fairness_report.csv",
+        index=False
+    )
+
+    age_report.to_csv(
+        artifacts_dir / "age_fairness_report.csv",
+        index=False
+    )
+
+    print("\nFairness reports saved successfully.")
 
 if __name__ == "__main__":
     main()

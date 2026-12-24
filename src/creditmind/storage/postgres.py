@@ -1,0 +1,62 @@
+"""PostgreSQL audit store."""
+from pathlib import Path
+from uuid import UUID
+
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+SCHEMA = Path(__file__).with_name("schema.sql")
+
+
+class StorageError(Exception):
+    """The database could not be reached or refused the operation."""
+
+
+class PostgresStore:
+
+    def __init__(self, url: str):
+        self.url = url
+
+    def _run(self, work):
+        # one short transaction per call; add a pool when load requires it
+        try:
+            with psycopg.connect(self.url, row_factory=dict_row, connect_timeout=5) as connection:
+                return work(connection)
+        except psycopg.Error as error:
+            raise StorageError(str(error)) from error
+
+    def create_tables(self) -> None:
+        self._run(lambda c: c.execute(SCHEMA.read_text(encoding="utf-8")))
+
+    def save_assessment(self, actor: str, inputs: dict, result: dict) -> str:
+        row = self._run(lambda c: c.execute(
+            """INSERT INTO assessments (created_by, application_id, model_version,
+                   policy_version, policy_sha256, status, inputs, result)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+            (actor, inputs["SK_ID_CURR"], result["model_version"], result["policy_version"],
+             result["policy_sha256"], result["status"], Jsonb(inputs), Jsonb(result)),
+        ).fetchone())
+        return str(row["id"])
+
+    def get_assessment(self, assessment_id: UUID) -> dict | None:
+        def work(c):
+            record = c.execute("SELECT * FROM assessments WHERE id = %s", (assessment_id,)).fetchone()
+            if record:
+                record["decisions"] = c.execute(
+                    """SELECT created_at, decided_by, decision, reason
+                       FROM decisions WHERE assessment_id = %s ORDER BY id""",
+                    (assessment_id,),
+                ).fetchall()
+            return record
+
+        return self._run(work)
+
+    def save_decision(self, assessment_id: UUID, actor: str, decision: str, reason: str) -> dict | None:
+        """Returns None if there is no such assessment."""
+        return self._run(lambda c: c.execute(
+            """INSERT INTO decisions (assessment_id, decided_by, decision, reason)
+               SELECT id, %s, %s, %s FROM assessments WHERE id = %s
+               RETURNING created_at, decided_by, decision, reason""",
+            (actor, decision, reason, assessment_id),
+        ).fetchone())

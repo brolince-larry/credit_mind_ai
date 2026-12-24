@@ -69,6 +69,21 @@ def apply_cleaning(df: pl.DataFrame, medians: dict) -> pl.DataFrame:
     return _fill_missing(_fix_anomalies(df), medians)
 
 
+EXTERNAL_SCORES = ["EXT_SOURCE_1", "EXT_SOURCE_2", "EXT_SOURCE_3"]
+
+
+def restore_missing(df: pl.DataFrame, columns=EXTERNAL_SCORES) -> pl.DataFrame:
+    """Undo median filling in an already cleaned dataset, using the _MISSING flags.
+
+    Applications scored live get the same treatment when the saved medians
+    simply leave these columns out.
+    """
+    return df.with_columns(
+        pl.when(pl.col(f"{c}_MISSING") == 1).then(None).otherwise(pl.col(c)).alias(c)
+        for c in columns
+    )
+
+
 def clean_application(df: pl.DataFrame) -> tuple[pl.DataFrame, dict]:
     """Return cleaned DataFrame + a report of every decision made."""
     report = {}

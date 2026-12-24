@@ -21,3 +21,6 @@ artifacts/
 
 # Temporary files
 *.log
+
+# Local development database
+.devdb/

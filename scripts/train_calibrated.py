@@ -14,7 +14,7 @@ import polars as pl
 from sklearn.metrics import r2_score, roc_auc_score
 
 from creditmind.data.ingestion.loader import load_csv
-from creditmind.data.transformation.cleaner import fit_medians
+from creditmind.data.transformation.cleaner import EXTERNAL_SCORES, fit_medians, restore_missing
 from creditmind.governance.fairness import group_metrics, top_share
 from creditmind.models.calibration.calibrator import Calibrator, choose_method
 from creditmind.models.default_prediction.baseline import TARGET, fit_lgbm
@@ -23,8 +23,21 @@ from creditmind.models.default_prediction.splits import four_way_split
 from creditmind.models.evaluation.metrics import evaluate, reliability_table
 
 FLAG_SHARE = 0.10
-VARIANTS = {"with_gender_age": [], "without_gender": ["CODE_GENDER"],
-            "without_gender_age": PROTECTED_COLUMNS}
+# name -> (columns the model may not see, keep missing external scores as missing)
+VARIANTS = {
+    "with_gender_age": ([], False),
+    "without_gender": (["CODE_GENDER"], False),
+    "without_gender_age": (PROTECTED_COLUMNS, False),
+    "without_gender_missing_kept": (["CODE_GENDER"], True),
+}
+
+
+def without_scores(df, keep_missing, medians):
+    """The same applicants as if they had supplied no external scores."""
+    return df.with_columns(
+        [pl.lit(None if keep_missing else medians[c], dtype=pl.Float64).alias(c) for c in EXTERNAL_SCORES]
+        + [pl.lit(1, dtype=pl.Int64).alias(f"{c}_MISSING") for c in EXTERNAL_SCORES]
+    )
 
 
 def main():
@@ -39,11 +52,13 @@ def main():
                  labels=["0-24", "25-34", "35-44", "45-54", "55-64", "65+"]).astype(str)
     medians = fit_medians(load_csv("application_train.csv"))
 
-    summary, fairness, reliability = [], [], []
-    for variant, excluded in VARIANTS.items():
+    summary, fairness, reliability, missing = [], [], [], []
+    for variant, (excluded, keep_missing) in VARIANTS.items():
         print(f"\nTraining {variant} ...")
-        schema = FeatureSchema.fit(df.drop(excluded))
-        X = schema.transform(df)
+        data = restore_missing(df) if keep_missing else df
+        fill = {k: v for k, v in medians.items() if not (keep_missing and k in EXTERNAL_SCORES)}
+        schema = FeatureSchema.fit(data.drop(excluded))
+        X = schema.transform(data)
         model = fit_lgbm(X.iloc[parts["train"]], y[parts["train"]],
                          X.iloc[parts["stop"]], y[parts["stop"]])
 
@@ -59,6 +74,12 @@ def main():
                             "features": X.shape[1], **evaluate(y[test], probability)})
         reliability.append(reliability_table(y[test], calibrated).assign(variant=variant))
 
+        stripped = schema.transform(without_scores(data[test], keep_missing, medians))
+        removed = calibrator.predict(model.predict_proba(stripped)[:, 1])
+        missing.append({"variant": variant, "mean_pd_as_supplied": calibrated.mean(),
+                        "mean_pd_scores_removed": removed.mean(),
+                        "share_looking_safer_without_scores": (removed < calibrated).mean()})
+
         flagged = top_share(raw, FLAG_SHARE)
         for attribute, groups in [("gender", gender), ("age", age)]:
             fairness.append(group_metrics(y[test], flagged, groups)
@@ -69,7 +90,7 @@ def main():
         joblib.dump(model, bundle / "model.pkl")
         schema.save(bundle / "feature_schema.json")
         calibrator.save(bundle / "calibrator.json")
-        (bundle / "cleaning_medians.json").write_text(json.dumps(medians, indent=1), encoding="utf-8")
+        (bundle / "cleaning_medians.json").write_text(json.dumps(fill, indent=1), encoding="utf-8")
 
     # Can the remaining columns still reveal what we removed?
     X = FeatureSchema.fit(df.drop(PROTECTED_COLUMNS)).transform(df)
@@ -92,12 +113,20 @@ def main():
     summary.to_csv(reports / "model_comparison.csv", index=False)
     fairness.to_csv(reports / "model_comparison_fairness.csv", index=False)
     pd.concat(reliability).to_csv(reports / "calibration_reliability.csv", index=False)
+    supplied = sum((1 - df[f"{c}_MISSING"].to_numpy()) for c in EXTERNAL_SCORES)
+    by_count = pd.DataFrame([{"scores_supplied": n, "applicants": int((supplied == n).sum()),
+                              "default_rate": y[supplied == n].mean()} for n in range(4)])
+    by_count.to_csv(reports / "default_rate_by_scores_supplied.csv", index=False)
+    missing = pd.DataFrame(missing)
+    missing.to_csv(reports / "missing_score_stress_test.csv", index=False)
     pd.DataFrame([proxy]).to_csv(reports / "proxy_check.csv", index=False)
 
     pd.set_option("display.width", 200)
     print("\nTEST SET RESULTS\n" + summary.round(4).to_string(index=False))
     print(f"\nFAIRNESS (riskiest {FLAG_SHARE:.0%} flagged)\n" + fairness.round(3).to_string(index=False))
     print("\nRELIABILITY (calibrated)\n" + pd.concat(reliability).round(4).to_string(index=False))
+    print("\nACTUAL DEFAULT RATE BY EXTERNAL SCORES SUPPLIED\n" + by_count.round(4).to_string(index=False))
+    print("\nSTRESS TEST: remove all external scores from test applicants\n" + missing.round(3).to_string(index=False))
     print(f"\nPROXY CHECK: gender predictable with AUC {proxy['gender_auc']:.3f} (0.5 = not at all); "
           f"age explained R2 {proxy['age_r2']:.3f} (0 = not at all)")
 

@@ -44,6 +44,109 @@ export interface AssessmentRecord {
   consent_reference: string | null;
   consent_withdrawn: boolean;
   outcomes: { created_at: string; outcome: Repayment; recorded_by: string }[];
+  offers: Offer[];
+}
+
+// all money is whole cents
+export type Frequency = "daily" | "weekly" | "monthly";
+
+export interface QuoteRequest {
+  product_id: string;
+  amount: number;
+  months: number;
+  frequency: Frequency;
+}
+
+export interface OfferRequest extends QuoteRequest {
+  monthly_income: number;
+  monthly_expenses: number;
+  monthly_obligations: number;
+}
+
+export interface Instalment {
+  number: number;
+  due: string;
+  amount: number;
+  interest: number;
+  fee: number;
+}
+
+export interface Quote extends QuoteRequest {
+  product_name: string;
+  deposit: number;
+  principal: number;
+  interest: number;
+  fee: number;
+  total_repayable: number;
+  instalment: number;
+  annual_rate: number;
+  interest_method: "flat" | "reducing";
+  schedule: Instalment[];
+}
+
+export interface Offer {
+  id: string;
+  expires_on: string;
+  loan_id: string | null;
+  terms: Omit<Quote, "schedule">;
+  affordability: { monthly_instalment: number; disposable: number; left_after: number };
+}
+
+export interface Catalogue {
+  example: boolean;
+  products: {
+    id: string;
+    name: string;
+    deposit_share: number;
+    frequencies: Frequency[];
+    min_months: number;
+    max_months: number;
+  }[];
+}
+
+export interface Loan {
+  id: string;
+  application_id: number;
+  assessment_id: string;
+  terms: Omit<Quote, "schedule">;
+  status: "active" | "in_arrears" | "closed";
+  paid: number;
+  balance: number;
+  arrears: number;
+  days_overdue: number;
+  next_due: { due: string; amount: number } | null;
+}
+
+export interface LoanNote {
+  id: number;
+  created_at: string;
+  recorded_by: string;
+  kind: "contact" | "promise" | "dispute";
+  note: string;
+  promised_on: string | null;
+}
+
+export interface LoanRecord extends Loan {
+  disbursed_on: string;
+  disbursed_by: string;
+  agreement_reference: string;
+  schedule: Instalment[];
+  payments: {
+    id: string;
+    created_at: string;
+    recorded_by: string;
+    amount: number;
+    reference: string;
+    reverses: string | null;
+    reason: string | null;
+    reversed: boolean;
+  }[];
+  notes: LoanNote[];
+}
+
+export interface LoanBook {
+  portfolio: { open: number; in_arrears: number; principal_outstanding: number; arrears: number; par30: number };
+  loans: Loan[];
 }
 
 export type Repayment = "repaid" | "late" | "defaulted";
@@ -180,6 +283,20 @@ export function createApi(onSignedOut: () => void = () => {}) {
       if (applicationId) query.set("application_id", applicationId);
       return request<Summary[]>(`/v1/assessments?${query}`);
     },
+    products: () => request<Catalogue>("/v1/products"),
+    quote: (body: QuoteRequest) => request<Quote>("/v1/quotes", "POST", body),
+    makeOffer: (id: string, body: OfferRequest) => request<Offer>(`${record(id)}/offers`, "POST", body),
+    acceptOffer: (id: string, agreement_reference: string, disbursement_reference: string) =>
+      request<{ loan_id: string }>(`/v1/offers/${encodeURIComponent(id)}/accept`, "POST",
+        { agreement_reference, disbursement_reference }),
+    loans: (arrears: boolean) => request<LoanBook>(`/v1/loans?arrears=${arrears}`),
+    loan: (id: string) => request<LoanRecord>(`/v1/loans/${encodeURIComponent(id)}`),
+    pay: (id: string, amount: number, reference: string) =>
+      request<void>(`/v1/loans/${encodeURIComponent(id)}/payments`, "POST", { amount, reference }),
+    reversePayment: (id: string, reason: string) =>
+      request<void>(`/v1/payments/${encodeURIComponent(id)}/reversals`, "POST", { reason }),
+    addLoanNote: (id: string, kind: LoanNote["kind"], note: string, promised_on: string | null) =>
+      request<void>(`/v1/loans/${encodeURIComponent(id)}/notes`, "POST", { kind, note, promised_on }),
     monitoring: () => request<MonitoringData>("/v1/monitoring"),
     recordOutcome: (id: string, outcome: Repayment) => request<void>(`${record(id)}/outcome`, "POST", { outcome }),
     requestReview: (id: string, statement: string) => request<void>(`${record(id)}/reviews`, "POST", { statement }),

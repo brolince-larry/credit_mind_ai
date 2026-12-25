@@ -7,17 +7,19 @@ export type Route =
   | { page: "new" }
   | { page: "account" }
   | { page: "monitoring" }
+  | { page: "loans" }
+  | { page: "loan"; id: string }
   | { page: "assessment"; id: string };
 
 export function parse(hash: string): Route {
   const [page, id] = hash.replace(/^#\/?/, "").split("/");
   if (page === "queue" && id === "review") return { page, view: "review" };
-  if (page === "assessment" && id) return { page, id: decodeURIComponent(id) };
-  return page === "queue" || page === "new" || page === "account" || page === "monitoring" ? { page } : { page: "overview" };
+  if ((page === "assessment" || page === "loan") && id) return { page, id: decodeURIComponent(id) };
+  return page === "queue" || page === "new" || page === "account" || page === "monitoring" || page === "loans" ? { page } : { page: "overview" };
 }
 
 export const href = (route: Route) =>
-  route.page === "assessment" ? `#/assessment/${encodeURIComponent(route.id)}` : route.page === "queue" && route.view ? `#/queue/${route.view}` : `#/${route.page}`;
+  route.page === "assessment" || route.page === "loan" ? `#/${route.page}/${encodeURIComponent(route.id)}` : route.page === "queue" && route.view ? `#/queue/${route.view}` : `#/${route.page}`;
 
 export const go = (route: Route) => { window.location.hash = href(route); };
 

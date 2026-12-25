@@ -6,6 +6,7 @@
 Without --yes it only reports what it would erase. Erasing CANNOT BE UNDONE (backups
 taken earlier still hold the data). What stays: the application ID, who decided what
 and when, the model and policy versions, and the consent record.
+Applicants who were given a loan are not erased: financial records must be kept.
 """
 import argparse
 import os
@@ -15,7 +16,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-from creditmind.storage.postgres import PostgresStore
+from creditmind.storage.postgres import PostgresStore, Refused
 
 
 def main():
@@ -39,7 +40,10 @@ def main():
         print(f"Would erase {len(found)} application(s): {found[:20]}{' …' if len(found) > 20 else ''}")
         print("Nothing changed. Add --yes to erase.")
         return
-    changed = sum(store.erase_application(application, args.reason) for application in found)
+    try:
+        changed = sum(store.erase_application(application, args.reason) for application in found)
+    except Refused as error:
+        raise SystemExit(str(error))
     print(f"Erased personal data in {changed} assessment(s) of {len(found)} application(s).")
 
 

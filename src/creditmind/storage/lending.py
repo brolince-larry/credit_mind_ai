@@ -1,0 +1,183 @@
+"""The lending tables. Rules live in creditmind.lending; this applies them inside one transaction."""
+from datetime import date, timedelta
+from uuid import UUID, uuid4
+
+from psycopg.types.json import Jsonb
+
+from creditmind.lending import book
+from creditmind.storage.errors import Refused
+
+LOANS = """SELECT l.*, o.assessment_id, o.terms,
+                  coalesce((SELECT sum(p.amount) FROM payments p WHERE p.loan_id = l.id), 0)::bigint AS paid
+           FROM loans l JOIN offers o ON o.id = l.offer_id"""
+
+
+def _with_state(loan: dict, today: date) -> dict:
+    return loan | book.state(loan["schedule"], loan["paid"], today)
+
+
+def _post(c, loan_id, entries) -> None:
+    transaction = uuid4()
+    for account, amount in entries:
+        c.execute("INSERT INTO ledger_entries (txn_id, loan_id, account, amount) VALUES (%s, %s, %s, %s)",
+                  (transaction, loan_id, account, amount))
+
+
+def _lock(c, key: str) -> None:
+    """Two requests about the same thing wait for each other until commit."""
+    c.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (key,))
+
+
+def _must_be_lendable(c, assessment_id: UUID) -> dict | None:
+    found = c.execute(
+        """SELECT a.application_id, a.inputs, a.consent_reference,
+                  (SELECT decision FROM decisions d WHERE d.assessment_id = a.id ORDER BY d.id DESC LIMIT 1) AS decision,
+                  EXISTS (SELECT 1 FROM consent_events e WHERE e.application_id = a.application_id
+                          AND e.reference = a.consent_reference AND e.event = 'withdrawn') AS withdrawn,
+                  EXISTS (SELECT 1 FROM reviews r JOIN assessments ra ON ra.id = r.assessment_id
+                          WHERE ra.application_id = a.application_id AND NOT EXISTS (
+                              SELECT 1 FROM decisions d JOIN assessments da ON da.id = d.assessment_id
+                              WHERE da.application_id = a.application_id AND d.created_at > r.created_at)) AS review
+           FROM assessments a WHERE a.id = %s""", (assessment_id,)).fetchone()
+    if not found:
+        return None
+    if found["decision"] != "approve":
+        raise Refused("Only an approved application can be offered a loan.")
+    if found["withdrawn"]:
+        raise Refused("The applicant withdrew consent.")
+    if found["review"]:
+        raise Refused("A review of this application is open. Decide it first.")
+    return found
+
+
+def _no_open_loan(c, application_id: int) -> None:
+    for loan in c.execute(LOANS + " WHERE l.application_id = %s", (application_id,)).fetchall():
+        if loan["paid"] < sum(row["amount"] for row in loan["schedule"]):
+            raise Refused("This applicant already has a loan that is not repaid.")
+
+
+class LendingStore:
+    """Mixed into PostgresStore, which provides _run."""
+
+    def save_offer(self, assessment_id: UUID, actor: str, terms: dict, affordability: dict,
+                   valid_days: int) -> dict | None:
+        """None if there is no such assessment."""
+        def work(c):
+            found = _must_be_lendable(c, assessment_id)
+            if found is None:
+                return None
+            _no_open_loan(c, found["application_id"])
+            assessed = found["inputs"].get("AMT_CREDIT")
+            if assessed is not None and terms["principal"] > assessed * 100:
+                raise Refused("The loan is larger than the amount that was assessed. Assess it again.")
+            return c.execute(
+                """INSERT INTO offers (assessment_id, application_id, created_by, expires_on, terms, affordability)
+                   VALUES (%s, %s, %s, %s, %s, %s) RETURNING *""",
+                (assessment_id, found["application_id"], actor, date.today() + timedelta(days=valid_days),
+                 Jsonb(terms), Jsonb(affordability))).fetchone()
+
+        return self._run(work)
+
+    def get_offer(self, offer_id: UUID) -> dict | None:
+        return self._run(lambda c: c.execute("SELECT * FROM offers WHERE id = %s", (offer_id,)).fetchone())
+
+    def disburse(self, offer_id: UUID, actor: str, agreement: str, reference: str, schedule: list[dict],
+                 disbursed_on: date) -> str:
+        def work(c):
+            offer = c.execute("SELECT * FROM offers WHERE id = %s", (offer_id,)).fetchone()
+            _lock(c, f"application:{offer['application_id']}")
+            _must_be_lendable(c, offer["assessment_id"])
+            if offer["expires_on"] < disbursed_on:
+                raise Refused("The offer has expired. Make a new one.")
+            if c.execute("SELECT 1 FROM loans WHERE offer_id = %s", (offer_id,)).fetchone():
+                raise Refused("This offer was already accepted.")
+            _no_open_loan(c, offer["application_id"])
+            if c.execute("SELECT 1 FROM loans WHERE disbursement_reference = %s", (reference,)).fetchone():
+                raise Refused("That disbursement reference is already used.")
+            principal = offer["terms"]["principal"]
+            loan_id = c.execute(
+                """INSERT INTO loans (offer_id, application_id, disbursed_by, disbursed_on, agreement_reference,
+                       disbursement_reference, principal, schedule)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                (offer_id, offer["application_id"], actor, disbursed_on, agreement, reference, principal,
+                 Jsonb(schedule))).fetchone()["id"]
+            _post(c, loan_id, book.disbursement_entries(principal))
+            return str(loan_id)
+
+        return self._run(work)
+
+    def add_payment(self, loan_id: UUID, actor: str, amount: int, reference: str) -> dict | None:
+        """Repeating a reference for the same payment returns the first one; it never posts twice."""
+        def work(c):
+            _lock(c, f"loan:{loan_id}")
+            loan = c.execute(LOANS + " WHERE l.id = %s", (loan_id,)).fetchone()
+            if not loan:
+                return None
+            _lock(c, f"payment:{reference}")
+            earlier = c.execute("SELECT * FROM payments WHERE reference = %s", (reference,)).fetchone()
+            if earlier:
+                if earlier["loan_id"] == loan["id"] and earlier["amount"] == amount:
+                    return earlier | {"duplicate": True}
+                raise Refused("That reference was already used for a different payment.")
+            balance = sum(row["amount"] for row in loan["schedule"]) - loan["paid"]
+            if amount > balance:
+                raise Refused(f"That is more than the {balance / 100:,.2f} still owed.")
+            payment = c.execute(
+                """INSERT INTO payments (loan_id, recorded_by, amount, reference)
+                   VALUES (%s, %s, %s, %s) RETURNING *""", (loan_id, actor, amount, reference)).fetchone()
+            _post(c, loan_id, book.ledger_entries(loan["schedule"], loan["paid"], loan["paid"] + amount))
+            return payment | {"duplicate": False}
+
+        return self._run(work)
+
+    def reverse_payment(self, payment_id: UUID, actor: str, reason: str) -> dict | None:
+        def work(c):
+            payment = c.execute("SELECT * FROM payments WHERE id = %s", (payment_id,)).fetchone()
+            if not payment:
+                return None
+            _lock(c, f"loan:{payment['loan_id']}")
+            if payment["reverses"]:
+                raise Refused("A reversal cannot be reversed. Record the payment again.")
+            if c.execute("SELECT 1 FROM payments WHERE reverses = %s", (payment_id,)).fetchone():
+                raise Refused("This payment was already reversed.")
+            loan = c.execute(LOANS + " WHERE l.id = %s", (payment["loan_id"],)).fetchone()
+            reversal = c.execute(
+                """INSERT INTO payments (loan_id, recorded_by, amount, reference, reverses, reason)
+                   VALUES (%s, %s, %s, %s, %s, %s) RETURNING *""",
+                (loan["id"], actor, -payment["amount"], f"REVERSAL:{payment_id}", payment_id, reason)).fetchone()
+            _post(c, loan["id"], book.ledger_entries(loan["schedule"], loan["paid"], loan["paid"] - payment["amount"]))
+            return reversal
+
+        return self._run(work)
+
+    def add_loan_note(self, loan_id: UUID, actor: str, kind: str, note: str, promised_on: date | None) -> bool:
+        return bool(self._run(lambda c: c.execute(
+            """INSERT INTO loan_notes (loan_id, recorded_by, kind, note, promised_on)
+               SELECT id, %s, %s, %s, %s FROM loans WHERE id = %s RETURNING 1""",
+            (actor, kind, note, promised_on, loan_id)).fetchone()))
+
+    def list_loans(self) -> list[dict]:
+        """Every loan with where it stands, most overdue first."""
+        # worked out in Python on each call; keep daily balances when the book grows large
+        today = date.today()
+        loans = self._run(lambda c: c.execute(LOANS + " ORDER BY l.created_at DESC").fetchall())
+        return sorted((_with_state(loan, today) for loan in loans), key=lambda x: -x["days_overdue"])
+
+    def get_loan(self, loan_id: UUID) -> dict | None:
+        def work(c):
+            loan = c.execute(LOANS + " WHERE l.id = %s", (loan_id,)).fetchone()
+            if not loan:
+                return None
+            loan = _with_state(loan, date.today())
+            loan["payments"] = c.execute(
+                """SELECT p.*, EXISTS (SELECT 1 FROM payments r WHERE r.reverses = p.id) AS reversed
+                   FROM payments p WHERE loan_id = %s ORDER BY created_at""", (loan_id,)).fetchall()
+            loan["notes"] = c.execute(
+                "SELECT * FROM loan_notes WHERE loan_id = %s ORDER BY id", (loan_id,)).fetchall()
+            return loan
+
+        return self._run(work)
+
+    def trial_balance(self) -> dict:
+        return {row["account"]: row["total"] for row in self._run(lambda c: c.execute(
+            "SELECT account, sum(amount)::bigint AS total FROM ledger_entries GROUP BY account").fetchall())}

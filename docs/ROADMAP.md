@@ -75,3 +75,18 @@ data, so scores cannot be compared with ours.
 
 A lender's own repayment data, an approved lending policy, a legal opinion, a data protection impact
 assessment and an independent security test. None of these can be written by a developer.
+
+## Towards a full lending platform
+
+| Stage | Contents | State |
+|---|---|---|
+| 1. Lending core | Products, affordability, offers, schedules, ledger, payments, arrears | Built ([details](LENDING.md)) |
+| 2. Staff roles | Separate officer, finance, collections and compliance rights; maker-checker; user administration | Next |
+| 3. M-PESA | Daraja sandbox: STK push, callbacks, reconciliation | Needs Daraja credentials and a public HTTPS address |
+| 4. Customer portal | Phone sign-up with OTP, own loans, payments, complaints | Needs an SMS provider |
+| 5. Identity and documents | Verification provider, encrypted document storage | Needs a provider and a data protection assessment |
+| 6. Operations | Migrations, structured logs, backups and restore tests, dependency scanning, alerts | |
+
+Before any real customer: confirm with Kenyan counsel what the Central Bank and Data Protection Commissioner
+rules require. Recent announcements have not been checked against the sources.
+

@@ -7,6 +7,9 @@ from psycopg import sql
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from creditmind.storage.errors import Refused, StorageError
+from creditmind.storage.lending import LendingStore
+
 SCHEMA = Path(__file__).with_name("schema.sql")
 APP_ROLE = "creditmind_app"
 
@@ -21,15 +24,8 @@ GRANT UPDATE (failed_attempts, locked_until, password_hash, totp_secret, totp_en
 GRANT SELECT, INSERT, UPDATE, DELETE ON sessions TO {APP_ROLE};
 GRANT INSERT ON auth_events TO {APP_ROLE};
 GRANT SELECT, INSERT ON consent_events, reviews, notices, outcomes TO {APP_ROLE};
+GRANT SELECT, INSERT ON offers, loans, payments, ledger_entries, loan_notes TO {APP_ROLE};
 """
-
-
-class StorageError(Exception):
-    """The database could not be reached or refused the operation."""
-
-
-class Refused(Exception):
-    """A rule, not a fault, stopped the operation."""
 
 
 # someone asked for a review of this application and nobody has decided since
@@ -40,7 +36,7 @@ OPEN_REVIEW = """EXISTS (
         WHERE da.application_id = ra.application_id AND d.created_at > r.created_at))"""
 
 
-class PostgresStore:
+class PostgresStore(LendingStore):
 
     def __init__(self, url: str):
         self.url = url
@@ -248,6 +244,9 @@ class PostgresStore:
                 record["outcomes"] = c.execute(
                     """SELECT created_at, outcome, recorded_by FROM outcomes
                        WHERE application_id = %s ORDER BY id""", (application,)).fetchall()
+                record["offers"] = c.execute(
+                    """SELECT o.*, l.id AS loan_id FROM offers o LEFT JOIN loans l ON l.offer_id = o.id
+                       WHERE o.assessment_id = %s ORDER BY o.created_at""", (assessment_id,)).fetchall()
                 record["consent_withdrawn"] = bool(c.execute(
                     """SELECT 1 FROM consent_events
                        WHERE application_id = %s AND reference = %s AND event = 'withdrawn'""",
@@ -417,6 +416,7 @@ class PostgresStore:
             """SELECT application_id FROM assessments GROUP BY application_id
                HAVING max(created_at) < now() - make_interval(days => %s)
                   AND bool_or(inputs <> '{}'::jsonb)
+                  AND application_id NOT IN (SELECT application_id FROM loans)
                ORDER BY application_id""", (days,)).fetchall())]
 
     def erase_application(self, application_id: int, reason: str) -> int:
@@ -426,13 +426,16 @@ class PostgresStore:
         """
         guarded = {"assessments": "assessments_append_only", "decisions": "decisions_append_only",
                    "reviews": "reviews_append_only", "notices": "notices_append_only",
-                   "outcomes": "outcomes_append_only"}
+                   "outcomes": "outcomes_append_only", "offers": "offers_append_only"}
         ids = "(SELECT id FROM assessments WHERE application_id = %s)"
 
         def work(c):
+            if c.execute("SELECT 1 FROM loans WHERE application_id = %s", (application_id,)).fetchone():
+                raise Refused(f"Application {application_id} has a loan. Its records must be kept.")
             for table, trigger in guarded.items():
                 c.execute(f"ALTER TABLE {table} DISABLE TRIGGER {trigger}")
             c.execute("DELETE FROM outcomes WHERE application_id = %s", (application_id,))
+            c.execute("UPDATE offers SET affordability = '{}'::jsonb WHERE application_id = %s", (application_id,))
             changed = c.execute(
                 """UPDATE assessments SET inputs = '{}'::jsonb,
                        result = (result - 'explanation') || jsonb_build_object('checks', '[]'::jsonb,

@@ -130,3 +130,90 @@ CREATE TABLE IF NOT EXISTS outcomes (
 CREATE OR REPLACE TRIGGER outcomes_append_only
     BEFORE UPDATE OR DELETE OR TRUNCATE ON outcomes
     FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();
+
+-- Lending: offers, loans, money received and the double-entry ledger. All amounts are whole cents.
+CREATE TABLE IF NOT EXISTS offers (
+    id             uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+    assessment_id  uuid        NOT NULL REFERENCES assessments (id),
+    application_id bigint      NOT NULL,
+    created_at     timestamptz NOT NULL DEFAULT now(),
+    created_by     text        NOT NULL,
+    expires_on     date        NOT NULL,
+    terms          jsonb       NOT NULL,
+    affordability  jsonb       NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS loans (
+    id                     uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+    offer_id               uuid        NOT NULL UNIQUE REFERENCES offers (id),
+    application_id         bigint      NOT NULL,
+    created_at             timestamptz NOT NULL DEFAULT now(),
+    disbursed_by           text        NOT NULL,
+    disbursed_on           date        NOT NULL,
+    agreement_reference    text        NOT NULL CHECK (length(trim(agreement_reference)) > 0),
+    disbursement_reference text        NOT NULL UNIQUE CHECK (length(trim(disbursement_reference)) > 0),
+    principal              bigint      NOT NULL CHECK (principal > 0),
+    schedule               jsonb       NOT NULL
+);
+
+-- A mistake is corrected with a negative row that names the payment it reverses.
+CREATE TABLE IF NOT EXISTS payments (
+    id          uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+    loan_id     uuid        NOT NULL REFERENCES loans (id),
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    recorded_by text        NOT NULL,
+    amount      bigint      NOT NULL CHECK (amount <> 0),
+    reference   text        NOT NULL UNIQUE CHECK (length(trim(reference)) > 0),
+    reverses    uuid        UNIQUE REFERENCES payments (id),
+    reason      text,
+    CHECK ((reverses IS NULL AND amount > 0) OR (reverses IS NOT NULL AND amount < 0 AND reason IS NOT NULL))
+);
+
+CREATE TABLE IF NOT EXISTS ledger_entries (
+    id         bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    txn_id     uuid        NOT NULL,
+    loan_id    uuid        NOT NULL REFERENCES loans (id),
+    account    text        NOT NULL CHECK (account IN ('cash', 'loan_principal', 'interest_income', 'fee_income')),
+    amount     bigint      NOT NULL CHECK (amount <> 0)  -- debit positive, credit negative
+);
+CREATE INDEX IF NOT EXISTS ledger_entries_txn ON ledger_entries (txn_id);
+
+CREATE TABLE IF NOT EXISTS loan_notes (
+    id          bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    loan_id     uuid        NOT NULL REFERENCES loans (id),
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    recorded_by text        NOT NULL,
+    kind        text        NOT NULL CHECK (kind IN ('contact', 'promise', 'dispute')),
+    note        text        NOT NULL CHECK (length(trim(note)) > 0),
+    promised_on date
+);
+
+CREATE OR REPLACE FUNCTION ledger_must_balance() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF (SELECT sum(amount) FROM ledger_entries WHERE txn_id = NEW.txn_id) <> 0 THEN
+        RAISE EXCEPTION 'ledger transaction does not balance';
+    END IF;
+    RETURN NULL;
+END $$;
+
+-- checked when the transaction commits, once every entry is in
+DROP TRIGGER IF EXISTS ledger_balanced ON ledger_entries;
+CREATE CONSTRAINT TRIGGER ledger_balanced AFTER INSERT ON ledger_entries
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION ledger_must_balance();
+
+CREATE OR REPLACE TRIGGER offers_append_only
+    BEFORE UPDATE OR DELETE OR TRUNCATE ON offers
+    FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();
+CREATE OR REPLACE TRIGGER loans_append_only
+    BEFORE UPDATE OR DELETE OR TRUNCATE ON loans
+    FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();
+CREATE OR REPLACE TRIGGER payments_append_only
+    BEFORE UPDATE OR DELETE OR TRUNCATE ON payments
+    FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();
+CREATE OR REPLACE TRIGGER ledger_entries_append_only
+    BEFORE UPDATE OR DELETE OR TRUNCATE ON ledger_entries
+    FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();
+CREATE OR REPLACE TRIGGER loan_notes_append_only
+    BEFORE UPDATE OR DELETE OR TRUNCATE ON loan_notes
+    FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();

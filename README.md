@@ -19,6 +19,8 @@ loan officer's decision. **It never approves or rejects anyone.**
 - Records consent, issues applicant notices and routes review requests to another officer ([applicant rights](docs/APPLICANT_RIGHTS.md))
 - Keeps an append-only audit trail of assessments and decisions in PostgreSQL
 - Records repayment outcomes, exports a decision register, and shows a monitoring page
+- Makes loan offers with an affordability check, then tracks repayments, arrears and a double-entry ledger
+  ([how it works](docs/LENDING.md))
 - Reports drift in incoming applications ([monitoring](docs/MONITORING.md))
 
 ## Requirements

@@ -3,6 +3,7 @@ import { href } from "../router";
 import { useLoad } from "../useLoad";
 import ApplicantRights from "./ApplicantRights";
 import AssessmentView from "./AssessmentView";
+import LoanOffer from "./LoanOffer";
 
 export default function AssessmentPage({ api, id, canDecide }: { api: Api; id: string; canDecide: boolean }) {
   const { data: record, error, reload } = useLoad(() => api.read(id), id);
@@ -17,6 +18,7 @@ export default function AssessmentPage({ api, id, canDecide }: { api: Api; id: s
             await api.decide(id, choice, reason);
             await reload();
           } : undefined} />
+          <LoanOffer api={api} record={record} canAct={canDecide} onChange={reload} />
           <ApplicantRights api={api} record={record} canAct={canDecide} onChange={reload} />
         </>
       )}

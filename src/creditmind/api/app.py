@@ -17,12 +17,14 @@ from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyCookie, APIKeyHeader
 from pydantic import BaseModel, ConfigDict, Field
 
+from creditmind.api.lending import add_lending_routes
 from creditmind.api.limits import RateLimiter
 from creditmind.api.schemas import build_application_model
 from creditmind.auth.service import OFFICER, SESSION_HOURS, AuthService, CodeRequired, User
 from creditmind.auth.totp import setup_uri
 from creditmind.decision.assessment import DEFAULT_MODEL, AssessmentService, model_version
 from creditmind.decision.notice import build_notice, load_settings
+from creditmind.lending.products import Catalogue
 from creditmind.monitoring import drift, outcomes
 from creditmind.storage.postgres import PostgresStore, Refused, StorageError
 
@@ -143,8 +145,8 @@ def parse_api_keys(users: str | None, single: str | None) -> dict[str, str]:
 
 def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth: AuthService | None = None,
                cookie_secure: bool = True, docs: bool = True, notice_settings: dict | None = None,
-               reference: dict | None = None) -> FastAPI:
-    app = FastAPI(title="CreditMind AI", version="0.3.0", docs_url="/docs" if docs else None,
+               reference: dict | None = None, catalogue: Catalogue | None = None) -> FastAPI:
+    app = FastAPI(title="CreditMind AI", version="0.4.0", docs_url="/docs" if docs else None,
                   redoc_url=None, openapi_url="/openapi.json" if docs else None)
     # per client address: password checks are expensive and are what gets attacked
     password_limit = RateLimiter(10, 60)
@@ -388,6 +390,9 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
         return Response(as_csv(audit.register(), REGISTER_COLUMNS), media_type="text/csv",
                         headers={"Content-Disposition": 'attachment; filename="decision-register.csv"'})
 
+    catalogue = catalogue or Catalogue.load(PROJECT_ROOT / "config" / "products.toml")
+    add_lending_routes(app, catalogue, current_user, officer, audit_store)
+
     return app
 
 
@@ -405,4 +410,5 @@ def create_default_app() -> FastAPI:
         docs=os.environ.get("CREDITMIND_DOCS", "on").lower() != "off",
         notice_settings=load_settings(os.environ.get("CREDITMIND_NOTICE", PROJECT_ROOT / "config" / "notice.toml")),
         reference=load_reference(Path(bundle)),
+        catalogue=Catalogue.load(os.environ.get("CREDITMIND_PRODUCTS", PROJECT_ROOT / "config" / "products.toml")),
     )

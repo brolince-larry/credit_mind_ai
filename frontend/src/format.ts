@@ -17,3 +17,9 @@ export function factorValue({ feature, value }: Factor): string {
   const number = feature.startsWith("DAYS_") ? Math.abs(value) : value;
   return number.toLocaleString(undefined, { maximumFractionDigits: 2 });
 }
+
+// money is whole cents everywhere; people read and type shillings
+export const money = (cents: number) =>
+  `KSh ${(cents / 100).toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+export const toCents = (shillings: string) => Math.round(Number(shillings) * 100);

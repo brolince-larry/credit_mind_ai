@@ -7,12 +7,14 @@ import { createApi, type AssessmentRecord } from "./api";
 import ApplicantRights from "./components/ApplicantRights";
 import ApplicationForm from "./components/ApplicationForm";
 import AssessmentView from "./components/AssessmentView";
+import LoanOffer from "./components/LoanOffer";
+import LoanPage from "./components/LoanPage";
 import Monitoring from "./components/Monitoring";
 
 const record: AssessmentRecord = {
   id: "abc", created_at: "2026-01-02T10:00:00Z", created_by: "alice", application_id: 7,
   model_version: "m@1", policy_version: "p-1", decisions: [],
-  reviews: [], review_open: false, consent_reference: "CF-1", consent_withdrawn: false, outcomes: [],
+  reviews: [], review_open: false, consent_reference: "CF-1", consent_withdrawn: false, outcomes: [], offers: [],
   result: {
     status: "needs_review",
     model: { probability_of_default: 0.406, calibrated: true },
@@ -273,5 +275,69 @@ describe("applicant rights", () => {
     expect(screen.queryByRole("button", { name: "Create notice" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Record review request" })).toBeNull();
     expect(screen.getByRole("button", { name: "Withdraw consent" })).toBeTruthy();
+  });
+});
+
+const terms = {
+  product_id: "phone", product_name: "Smartphone financing", amount: 2_000_000, months: 6, frequency: "monthly" as const,
+  deposit: 300_000, principal: 1_700_000, interest: 255_000, fee: 34_000, total_repayable: 1_989_000,
+  instalment: 331_500, annual_rate: 0.3, interest_method: "flat" as const,
+};
+const approvedRecord = { ...record, decisions: [{ created_at: "2026-01-02T10:00:00Z", decided_by: "alice", decision: "approve" as const, reason: "ok" }] };
+const catalogue = {
+  example: true,
+  products: [{ id: "phone", name: "Smartphone financing", deposit_share: 0.15, frequencies: ["weekly", "monthly"], min_months: 3, max_months: 12 }],
+};
+
+describe("lending", () => {
+  it("shows the full cost, sending shillings as cents", async () => {
+    const api = createApi();
+    api.products = vi.fn().mockResolvedValue(catalogue);
+    api.quote = vi.fn().mockResolvedValue({ ...terms, schedule: [] });
+    render(<LoanOffer api={api} record={approvedRecord} canAct onChange={async () => {}} />);
+
+    await userEvent.type(await screen.findByLabelText("Price of the goods (KSh)"), "20000");
+    await userEvent.type(screen.getByLabelText(/Term in months/), "6");
+    for (const label of ["Monthly income (KSh)", "Monthly essential expenses (KSh)", "Monthly loan payments already (KSh)"]) {
+      await userEvent.type(screen.getByLabelText(label), "100");
+    }
+    await userEvent.click(screen.getByRole("button", { name: "Show the cost" }));
+
+    expect(api.quote).toHaveBeenCalledWith({ product_id: "phone", amount: 2_000_000, months: 6, frequency: "monthly" });
+    expect(await screen.findByText("KSh 19,890.00")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Save offer" })).toBeTruthy();
+  });
+
+  it("offers nothing until the application is approved", () => {
+    const api = createApi();
+    api.products = vi.fn().mockResolvedValue(catalogue);
+    render(<LoanOffer api={api} record={record} canAct onChange={async () => {}} />);
+    expect(screen.queryByText("Loan offer")).toBeNull();
+  });
+
+  const loan = {
+    id: "l1", application_id: 7, assessment_id: "abc", terms, status: "in_arrears" as const, paid: 0, balance: 1_989_000,
+    arrears: 331_500, days_overdue: 4, next_due: null, disbursed_on: "2026-01-02", disbursed_by: "alice",
+    agreement_reference: "AG-1", schedule: [], payments: [], notes: [],
+  };
+
+  it("records a payment in cents", async () => {
+    const api = createApi();
+    api.loan = vi.fn().mockResolvedValue(loan);
+    api.pay = vi.fn().mockResolvedValue(undefined);
+    render(<LoanPage api={api} id="l1" canAct />);
+    await userEvent.type(await screen.findByLabelText("Amount received (KSh)"), "3315.50");
+    await userEvent.type(screen.getByLabelText("Payment reference"), "TX123");
+    await userEvent.click(screen.getByRole("button", { name: "Record payment" }));
+    expect(api.pay).toHaveBeenCalledWith("l1", 331_550, "TX123");
+  });
+
+  it("lets an auditor look but not post", async () => {
+    const api = createApi();
+    api.loan = vi.fn().mockResolvedValue(loan);
+    render(<LoanPage api={api} id="l1" canAct={false} />);
+    expect(await screen.findByText("In arrears")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Record payment" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add note" })).toBeNull();
   });
 });

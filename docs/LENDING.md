@@ -1,0 +1,35 @@
+# Lending: offers, loans, repayments
+
+The products and prices in `config/products.toml` are **examples**.
+
+## The journey
+
+1. An officer approves an assessment.
+2. On that application they choose a product and enter the price or amount, term and frequency. The full cost
+   is shown before anything is saved.
+3. Saving the offer also checks affordability: the monthly instalment may use at most half of income left after
+   essential expenses and existing loan payments. An unaffordable offer cannot be saved.
+4. After the applicant accepts, the officer records the agreement and disbursement references. The loan and its
+   repayment schedule are created.
+5. Payments are recorded by reference. The **Loans** page shows arrears and portfolio at risk.
+
+## Rules that protect the money
+
+- All amounts are whole cents. There are no rounding drifts.
+- Balances are never stored. They are worked out from the schedule and the payments.
+- Payments, loans and ledger entries can only be added. A mistake is corrected by a reversal.
+- Sending the same payment reference again does not post twice.
+- Every posting is double-entry, and the database rejects one that does not balance.
+- No offer or loan without an approval, with consent withdrawn, or while a review is open.
+- A loan cannot exceed the amount assessed, and an applicant has one unrepaid loan at a time.
+- Borrowers cannot be erased with `purge_data.py`, because financial records must be kept.
+
+## Not done yet
+
+- **No money moves.** Disbursements and payments are recorded by hand. There is no M-PESA connection.
+- One officer can approve, disburse and record payments. Real use needs separate people for these.
+- Deposits are shown in the offer but not collected or recorded.
+- No late fees, early-settlement discount, restructuring or write-off.
+- Income and expenses are self-declared and not verified.
+- Loan repayment does not yet fill in the repayment outcome used for monitoring.
+- Products are changed by editing the file, with no approval screen.

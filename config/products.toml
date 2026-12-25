@@ -1,0 +1,61 @@
+# EXAMPLE VALUES ONLY. Not real prices, regulatory limits or advice.
+# Replace with the lender's approved products, then set example = false.
+version = "example-1"
+example = true
+currency = "KES"
+# The monthly cost of a new loan may use at most this share of what is left
+# after expenses and existing loan payments.
+max_share_of_disposable = 0.5
+offer_valid_days = 14
+
+[[product]]
+id = "phone"
+name = "Smartphone financing"
+min_amount = 5_000
+max_amount = 80_000
+deposit_share = 0.15
+interest = "flat"
+annual_rate = 0.30
+fee_rate = 0.02
+frequencies = ["daily", "weekly", "monthly"]
+min_months = 3
+max_months = 12
+
+[[product]]
+id = "solar"
+name = "Solar and equipment financing"
+min_amount = 10_000
+max_amount = 300_000
+deposit_share = 0.10
+interest = "flat"
+annual_rate = 0.24
+fee_rate = 0.02
+frequencies = ["weekly", "monthly"]
+min_months = 6
+max_months = 36
+
+[[product]]
+id = "business"
+name = "Business loan"
+min_amount = 20_000
+max_amount = 1_000_000
+deposit_share = 0.0
+interest = "reducing"
+annual_rate = 0.22
+fee_rate = 0.02
+frequencies = ["weekly", "monthly"]
+min_months = 3
+max_months = 36
+
+[[product]]
+id = "personal"
+name = "Personal loan"
+min_amount = 2_000
+max_amount = 500_000
+deposit_share = 0.0
+interest = "reducing"
+annual_rate = 0.24
+fee_rate = 0.03
+frequencies = ["weekly", "monthly"]
+min_months = 1
+max_months = 24

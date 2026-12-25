@@ -1,18 +1,21 @@
 import { useState, type FormEvent } from "react";
-import { createApi, type Api } from "../api";
+import type { Api, User } from "../api";
 
-export default function SignIn({ onSignedIn }: { onSignedIn: (api: Api) => void }) {
-  const [key, setKey] = useState("");
+export default function SignIn({ api, onSignedIn }: { api: Api; onSignedIn: (user: User) => void }) {
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const api = createApi(key);
+    setError("");
+    setBusy(true);
     try {
-      await api.checkKey();
-      onSignedIn(api);
+      onSignedIn(await api.signIn(username, password));
     } catch (problem) {
       setError((problem as Error).message);
+      setBusy(false);
     }
   }
 
@@ -20,11 +23,16 @@ export default function SignIn({ onSignedIn }: { onSignedIn: (api: Api) => void 
     <form className="card narrow" onSubmit={submit}>
       <h2>Sign in</h2>
       <label>
-        Your API key
-        <input type="password" value={key} onChange={(e) => setKey(e.target.value)} autoFocus required />
+        Name
+        <input autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} autoFocus required />
+      </label>
+      <label>
+        Password
+        <input type="password" autoComplete="current-password" value={password}
+          onChange={(e) => setPassword(e.target.value)} required />
       </label>
       {error && <p role="alert" className="error">{error}</p>}
-      <button type="submit">Sign in</button>
+      <button type="submit" disabled={busy}>Sign in</button>
     </form>
   );
 }

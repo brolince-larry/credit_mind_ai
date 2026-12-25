@@ -1,0 +1,69 @@
+"""Manage dashboard accounts (connects as the database owner, via CREDITMIND_DATABASE_URL).
+
+    python scripts/manage_users.py add NAME [--role officer|auditor]
+    python scripts/manage_users.py reset-password NAME
+    python scripts/manage_users.py disable NAME | enable NAME | list
+
+enable also unlocks an account locked by failed sign-ins. Nothing shows while you
+type a password. Automation may set CREDITMIND_NEW_PASSWORD instead.
+"""
+import argparse
+import getpass
+import os
+import sys
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJECT_ROOT / "src"))
+
+from creditmind.auth.passwords import hash_password
+from creditmind.auth.service import OFFICER, ROLES
+from creditmind.storage.postgres import PostgresStore
+
+
+def new_password_hash() -> str:
+    password = os.environ.get("CREDITMIND_NEW_PASSWORD")
+    if not password:
+        password = getpass.getpass("New password (12+ characters): ")
+        if getpass.getpass("Again: ") != password:
+            raise SystemExit("The two passwords differ.")
+    try:
+        return hash_password(password)
+    except ValueError as error:
+        raise SystemExit(str(error))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("action", choices=["add", "reset-password", "disable", "enable", "list"])
+    parser.add_argument("name", nargs="?")
+    parser.add_argument("--role", choices=ROLES, default=OFFICER)
+    args = parser.parse_args()
+
+    url = os.environ.get("CREDITMIND_DATABASE_URL")
+    if not url:
+        raise SystemExit("Set CREDITMIND_DATABASE_URL first.")
+    store = PostgresStore(url)
+
+    if args.action == "list":
+        for user in store.list_users():
+            state = "disabled" if not user["active"] else "locked" if user["locked"] else "active"
+            print(f"{user['username']:<20} {user['role']:<8} {state}")
+        return
+    name = (args.name or "").strip().lower()
+    if not name:
+        raise SystemExit("Give the account name.")
+
+    if args.action == "add":
+        if not store.add_user(name, new_password_hash(), args.role):
+            raise SystemExit(f"'{name}' already exists.")
+    else:
+        change = ({"password_hash": new_password_hash()} if args.action == "reset-password"
+                  else {"active": args.action == "enable"})
+        if not store.change_user(name, **change):
+            raise SystemExit(f"No account '{name}'.")
+    print(f"Done: {args.action} {name}")
+
+
+if __name__ == "__main__":
+    main()

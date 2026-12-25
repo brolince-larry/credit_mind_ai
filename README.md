@@ -15,6 +15,7 @@ loan officer's decision. **It never approves or rejects anyone.**
 - Scores an application with a calibrated LightGBM model (test AUC 0.753)
 - Lists the factors that raised and lowered that applicant's risk
 - Runs policy checks from [config/lending_policy.toml](config/lending_policy.toml)
+- Signs users in with named accounts and two roles (officer, auditor)
 - Keeps an append-only audit trail of assessments and decisions in PostgreSQL
 - Reports drift in incoming applications ([monitoring](docs/MONITORING.md))
 
@@ -44,7 +45,8 @@ Terminal 1, the API (interactive docs at http://127.0.0.1:8000/docs):
 ```powershell
 python scripts/dev_database.py start          # local database with no password; test data only
 $env:CREDITMIND_DATABASE_URL = "postgresql://postgres@127.0.0.1:55432/creditmind"
-$env:CREDITMIND_API_KEY = "choose-a-key"
+$env:CREDITMIND_COOKIE_SECURE = "false"       # local development is plain http
+python scripts/manage_users.py add yourname   # once; asks for a password
 python -m uvicorn creditmind.api.app:create_default_app --factory --app-dir src
 ```
 
@@ -56,6 +58,8 @@ npm ci
 npm run dev
 ```
 
+To run it in containers with HTTPS instead, see [deployment](docs/DEPLOYMENT.md).
+
 ## Test
 
 ```powershell
@@ -65,15 +69,17 @@ python -m pytest                              # includes the database tests
 cd frontend; npm test; npm run build
 ```
 
-With the API running, `python scripts/make_example_request.py 100002` and then
-`python scripts/smoke_test_api.py` check it end to end.
+With the API running, set `CREDITMIND_USER` and `CREDITMIND_PASSWORD`, then run
+`python scripts/make_example_request.py 100002` and `python scripts/smoke_test_api.py`.
 
 ## Settings
 
 | Environment variable | Purpose |
 |---|---|
-| `CREDITMIND_API_KEY` | One development key (user `local-dev`) |
-| `CREDITMIND_API_KEYS` | Named users: `alice:key1,bob:key2` |
+| `CREDITMIND_API_KEY` | One key for scripts (user `local-dev`); people sign in with accounts |
+| `CREDITMIND_API_KEYS` | Named keys for services: `scoring:key1,batch:key2` |
+| `CREDITMIND_COOKIE_SECURE` | `false` only for local development over http |
+| `CREDITMIND_DOCS` | `off` hides the interactive API docs |
 | `CREDITMIND_DATABASE_URL` | Audit database; without it, assessments are refused |
 | `CREDITMIND_MODEL_DIR` | Use a different trained model |
 | `CREDITMIND_POLICY` | Use a different policy file |

@@ -1,10 +1,13 @@
 """Runs against a real, disposable database. Skipped unless one is named."""
 import os
+from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
 import pytest
 
-from creditmind.storage.postgres import PostgresStore, StorageError
+from creditmind.auth.passwords import hash_password
+from creditmind.auth.service import MAX_FAILURES, AuthService
+from creditmind.storage.postgres import APP_ROLE, PostgresStore, StorageError
 
 URL = os.environ.get("CREDITMIND_TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not URL, reason="CREDITMIND_TEST_DATABASE_URL is not set")
@@ -79,3 +82,52 @@ def test_monitoring_takes_the_latest_assessment_per_application(store):
     [record] = store.monitoring_records(version, days=1)
     assert record["result"]["status"] == "no_policy_issues"
     assert record["decision"] == "approve"
+
+
+@pytest.fixture
+def account(store):
+    name = f"user-{uuid4().hex[:8]}"
+    assert store.add_user(name, hash_password("correct horse battery"), "officer")
+    return name
+
+
+def test_sign_in_lockout_and_sessions(store, account):
+    auth = AuthService(store)
+    token, user = auth.sign_in(account, "correct horse battery")
+    assert auth.user_for(token) == user
+
+    for _ in range(MAX_FAILURES):
+        assert auth.sign_in(account, "wrong password here") is None
+    assert auth.sign_in(account, "correct horse battery") is None  # locked
+
+    assert store.change_user(account, active=True)  # unlocks and ends sessions
+    assert auth.user_for(token) is None
+    token, _ = auth.sign_in(account, "correct horse battery")
+    auth.sign_out(token)
+    assert auth.user_for(token) is None
+
+
+def test_names_are_unique(store, account):
+    assert not store.add_user(account, "x", "officer")
+
+
+def test_the_api_login_cannot_tamper(store, account):
+    store.create_app_role("integration-test-only")
+    parts = urlsplit(URL)
+    host = parts.netloc.rpartition("@")[2]
+    limited = PostgresStore(urlunsplit(parts._replace(netloc=f"{APP_ROLE}:integration-test-only@{host}")))
+
+    token, _ = AuthService(limited).sign_in(account, "correct horse battery")
+    assert AuthService(limited).user_for(token)
+    assert limited.save_assessment(account, {"SK_ID_CURR": 1}, RESULT)
+
+    for statement in [
+        "DELETE FROM assessments",
+        "ALTER TABLE assessments DISABLE TRIGGER assessments_append_only",
+        "DROP TABLE decisions",
+        "UPDATE users SET password_hash = 'x'",
+        "UPDATE users SET role = 'officer'",
+        "DELETE FROM auth_events",
+    ]:
+        with pytest.raises(StorageError, match="permission denied|must be owner"):
+            limited._run(lambda c: c.execute(statement))

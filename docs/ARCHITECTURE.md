@@ -34,10 +34,14 @@ React dashboard -> FastAPI -> AssessmentService -> ScoringService (clean, featur
 | Policy in a file, outside the model | Lenders change rules without retraining; each result records the policy used | File needs change control |
 | "Needs review", never approve or reject | A person stays accountable | Slower than automation |
 | Append-only audit tables | Past results cannot be quietly edited | A database administrator can still drop triggers |
-| API keys | Records who decided, with little machinery | Not enough for production; needs single sign-on |
+| Own accounts, server-side sessions | No identity provider available; sessions can be ended at once | No single sign-on or second factor yet |
+| scrypt from the standard library | A recognised password hash with no extra dependency | Argon2id is the newer first choice |
+| API keys kept for scripts | Services cannot type a password | Keys do not expire |
+| Restricted database login for the API | It cannot alter or delete the audit trail or change passwords | A second password to manage |
+| Caddy in front | HTTPS and certificates with a few lines of configuration | One more container |
 | No chart or component library | Few screens; fewer dependencies | Components are hand-made |
 
 ## Not built yet
 
-AI analyst assistant, scorecard comparison, containers and deployment, single sign-on, encryption and
-retention rules for applicant data, and tracking real repayment outcomes.
+AI analyst assistant, scorecard comparison, single sign-on, encryption and retention rules for
+applicant data, and tracking real repayment outcomes. See [deployment](DEPLOYMENT.md).

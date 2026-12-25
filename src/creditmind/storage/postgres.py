@@ -3,10 +3,22 @@ from pathlib import Path
 from uuid import UUID
 
 import psycopg
+from psycopg import sql
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 SCHEMA = Path(__file__).with_name("schema.sql")
+APP_ROLE = "creditmind_app"
+
+# what the running API may do: it cannot change the tables, the audit trail or anyone's password
+GRANTS = f"""
+GRANT USAGE ON SCHEMA public TO {APP_ROLE};
+GRANT SELECT, INSERT ON assessments, decisions TO {APP_ROLE};
+GRANT SELECT ON users TO {APP_ROLE};
+GRANT UPDATE (failed_attempts, locked_until) ON users TO {APP_ROLE};
+GRANT SELECT, INSERT, UPDATE, DELETE ON sessions TO {APP_ROLE};
+GRANT INSERT ON auth_events TO {APP_ROLE};
+"""
 
 
 class StorageError(Exception):
@@ -28,6 +40,98 @@ class PostgresStore:
 
     def create_tables(self) -> None:
         self._run(lambda c: c.execute(SCHEMA.read_text(encoding="utf-8")))
+
+    def create_app_role(self, password: str) -> None:
+        """Create or update the restricted login the API uses. Run as the database owner."""
+        def work(c):
+            found = c.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (APP_ROLE,)).fetchone()
+            verb = sql.SQL("ALTER" if found else "CREATE")
+            c.execute(sql.SQL("{} ROLE {} LOGIN PASSWORD {}").format(
+                verb, sql.Identifier(APP_ROLE), sql.Literal(password)))
+            c.execute(GRANTS)
+
+        self._run(work)
+
+    # accounts: used by the API
+
+    def register_attempt(self, username: str, max_failures: int, lock_minutes: int) -> dict | None:
+        """Count a sign-in attempt. None if unknown, disabled or locked."""
+        counted = "CASE WHEN locked_until IS NULL THEN failed_attempts + 1 ELSE 1 END"
+        return self._run(lambda c: c.execute(
+            f"""UPDATE users SET failed_attempts = {counted},
+                   locked_until = CASE WHEN {counted} >= %s THEN now() + make_interval(mins => %s) END
+               WHERE username = %s AND active AND (locked_until IS NULL OR locked_until <= now())
+               RETURNING password_hash, role""",
+            (max_failures, lock_minutes, username),
+        ).fetchone())
+
+    def clear_attempts(self, username: str) -> None:
+        self._run(lambda c: c.execute(
+            "UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE username = %s", (username,)))
+
+    def create_session(self, token_hash: str, username: str, hours: int) -> None:
+        def work(c):
+            c.execute("DELETE FROM sessions WHERE expires_at <= now()")
+            c.execute("""INSERT INTO sessions (token_hash, username, expires_at)
+                         VALUES (%s, %s, now() + make_interval(hours => %s))""",
+                      (token_hash, username, hours))
+
+        self._run(work)
+
+    def touch_session(self, token_hash: str, idle_minutes: int) -> dict | None:
+        return self._run(lambda c: c.execute(
+            """UPDATE sessions s SET last_seen = now() FROM users u
+               WHERE s.token_hash = %s AND u.username = s.username AND u.active
+                 AND s.expires_at > now() AND s.last_seen > now() - make_interval(mins => %s)
+               RETURNING u.username, u.role""",
+            (token_hash, idle_minutes),
+        ).fetchone())
+
+    def delete_session(self, token_hash: str) -> None:
+        self._run(lambda c: c.execute("DELETE FROM sessions WHERE token_hash = %s", (token_hash,)))
+
+    def record_event(self, username: str, event: str) -> None:
+        self._run(lambda c: c.execute(
+            "INSERT INTO auth_events (username, event) VALUES (%s, %s)", (username, event)))
+
+    # accounts: administration, needs the database owner
+
+    def add_user(self, username: str, password_hash: str, role: str) -> bool:
+        """False if the name is taken."""
+        def work(c):
+            added = c.execute(
+                """INSERT INTO users (username, password_hash, role) VALUES (%s, %s, %s)
+                   ON CONFLICT (username) DO NOTHING RETURNING username""",
+                (username, password_hash, role)).fetchone()
+            if added:
+                c.execute("INSERT INTO auth_events (username, event) VALUES (%s, 'account_created')",
+                          (username,))
+            return bool(added)
+
+        return self._run(work)
+
+    def change_user(self, username: str, *, password_hash: str | None = None,
+                    active: bool | None = None) -> bool:
+        """Reset a password, or enable or disable. Ends the user's sessions."""
+        def work(c):
+            changed = c.execute(
+                """UPDATE users SET password_hash = coalesce(%s, password_hash),
+                       active = coalesce(%s, active), failed_attempts = 0, locked_until = NULL
+                   WHERE username = %s RETURNING username""",
+                (password_hash, active, username)).fetchone()
+            if changed:
+                event = ("password_reset" if password_hash else
+                         "account_enabled" if active else "account_disabled")
+                c.execute("DELETE FROM sessions WHERE username = %s", (username,))
+                c.execute("INSERT INTO auth_events (username, event) VALUES (%s, %s)", (username, event))
+            return bool(changed)
+
+        return self._run(work)
+
+    def list_users(self) -> list[dict]:
+        return self._run(lambda c: c.execute(
+            "SELECT username, role, active, locked_until > now() AS locked FROM users ORDER BY username"
+        ).fetchall())
 
     def save_assessment(self, actor: str, inputs: dict, result: dict) -> str:
         row = self._run(lambda c: c.execute(

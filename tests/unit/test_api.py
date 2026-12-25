@@ -90,7 +90,7 @@ def test_health_needs_no_key(client):
 
 @pytest.mark.parametrize("headers", [{}, {"X-API-Key": "wrong"}])
 def test_bad_key_is_refused(client, headers):
-    assert post(client, MINIMAL, headers).status_code == 401
+    assert post(client, MINIMAL, headers).status_code == 401  # no accounts configured here either
 
 
 def test_without_a_configured_key_nothing_is_assessed(service):

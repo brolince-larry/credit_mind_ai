@@ -11,7 +11,7 @@ const CHECK_TEXT: Record<Check["status"], string> = {
 
 interface Props {
   record: AssessmentRecord;
-  onDecide: (choice: Choice, reason: string) => Promise<void>;
+  onDecide?: (choice: Choice, reason: string) => Promise<void>; // absent for read-only users
 }
 
 export default function AssessmentView({ record, onDecide }: Props) {
@@ -66,7 +66,7 @@ export default function AssessmentView({ record, onDecide }: Props) {
             </li>
           ))}
         </ul>
-        <DecisionForm onSave={onDecide} />
+        {onDecide && <DecisionForm onSave={onDecide} />}
       </section>
     </article>
   );

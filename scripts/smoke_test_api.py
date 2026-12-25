@@ -1,10 +1,14 @@
 """End-to-end checks against a running API.
 
-Needs the server running, CREDITMIND_API_KEY set to the same key, and
-artifacts/example_request.json from: scripts/make_example_request.py 100002
+Needs the server running, artifacts/example_request.json from
+scripts/make_example_request.py 100002, and a way in: either CREDITMIND_USER and
+CREDITMIND_PASSWORD (an officer account), or the server's CREDITMIND_API_KEY.
+
+For an https address with a private certificate, set CREDITMIND_CA_CERT to it.
 """
 import json
 import os
+import ssl
 import sys
 from pathlib import Path
 
@@ -29,9 +33,10 @@ CASES = [
 
 
 def main():
+    user, password = os.environ.get("CREDITMIND_USER"), os.environ.get("CREDITMIND_PASSWORD")
     key = os.environ.get("CREDITMIND_API_KEY")
-    if not key:
-        raise SystemExit("Set CREDITMIND_API_KEY to the key the server was started with.")
+    if not (user and password) and not key:
+        raise SystemExit("Set CREDITMIND_USER and CREDITMIND_PASSWORD, or CREDITMIND_API_KEY.")
     application = json.loads((PROJECT_ROOT / "artifacts" / "example_request.json").read_text(encoding="utf-8"))
 
     failures = 0
@@ -41,20 +46,36 @@ def main():
         failures += not ok
         print(f"{'PASS' if ok else 'FAIL'}  {name:<24} {detail}")
 
+    certificate = os.environ.get("CREDITMIND_CA_CERT")
+    options = {"base_url": BASE, "timeout": 30,
+               "verify": ssl.create_default_context(cafile=certificate) if certificate else True}
     try:
-        httpx.get(f"{BASE}/health", timeout=10)
-    except httpx.TransportError:
-        raise SystemExit(f"No server answering at {BASE}. Start it, wait for 'Uvicorn running', then retry.")
+        httpx.get(f"{BASE}/health", timeout=10, verify=options["verify"])
+    except httpx.TransportError as error:
+        raise SystemExit(f"No server answering at {BASE} ({error}).")
 
-    with httpx.Client(base_url=BASE, timeout=30) as client:
-        report("health", client.get("/health").status_code == 200, "")
-        url = "/v1/assessments"
-        for name, headers in [("no key", {}), ("wrong key", {"X-API-Key": "wrong"})]:
-            code = client.post(url, json=application, headers=headers).status_code
+    url = "/v1/assessments"
+    with httpx.Client(**options) as stranger:
+        report("health", stranger.get("/health").status_code == 200, "")
+        for name, headers in [("not signed in", {}), ("wrong key", {"X-API-Key": "wrong"})]:
+            code = stranger.post(url, json=application, headers=headers).status_code
             report(name, code == 401, f"HTTP {code}")
 
+    with httpx.Client(**options) as client:
+        if user and password:
+            browser = {"X-CreditMind": "1"}
+            signed_in = client.post("/v1/session", json={"username": user, "password": password},
+                                    headers=browser)
+            report("sign in", signed_in.status_code == 200, f"HTTP {signed_in.status_code}")
+            if signed_in.status_code != 200:
+                sys.exit(1)
+            client.headers.update(browser)  # the client keeps the session cookie itself
+            auth = {}
+        else:
+            auth = {"X-API-Key": key}
+
         for name, change, expected, flagged in CASES:
-            response = client.post(url, json=application | change, headers={"X-API-Key": key})
+            response = client.post(url, json=application | change, headers=auth)
             body = response.json()
             if response.status_code != expected:
                 report(name, False, f"HTTP {response.status_code}: {body}")
@@ -67,7 +88,6 @@ def main():
                 report(name, flagged in flags and body["status"] == "needs_review",
                        f"{shown:<9} flagged: {', '.join(flags)}")
 
-        auth = {"X-API-Key": key}
         saved = client.post(url, json=application, headers=auth).json()
         record = f"{url}/{saved.get('assessment_id')}"
         stored = client.get(record, headers=auth)
@@ -79,6 +99,10 @@ def main():
         decisions = client.get(record, headers=auth).json().get("decisions", [])
         report("decision recorded", decision.status_code == 201 and len(decisions) == 1,
                f"HTTP {decision.status_code}")
+        if user and password:
+            client.delete("/v1/session")
+            code = client.get(url).status_code
+            report("signed out", code == 401, f"HTTP {code}")
 
     print(f"\n{failures} failed")
     sys.exit(1 if failures else 0)

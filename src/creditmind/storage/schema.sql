@@ -33,3 +33,32 @@ CREATE OR REPLACE TRIGGER assessments_append_only
 CREATE OR REPLACE TRIGGER decisions_append_only
     BEFORE UPDATE OR DELETE OR TRUNCATE ON decisions
     FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();
+
+-- Accounts and sign-in.
+CREATE TABLE IF NOT EXISTS users (
+    username        text        PRIMARY KEY CHECK (username = lower(trim(username)) AND username <> ''),
+    password_hash   text        NOT NULL,
+    role            text        NOT NULL CHECK (role IN ('officer', 'auditor')),
+    active          boolean     NOT NULL DEFAULT true,
+    failed_attempts int         NOT NULL DEFAULT 0,
+    locked_until    timestamptz,
+    created_at      timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash text        PRIMARY KEY,
+    username   text        NOT NULL REFERENCES users (username),
+    last_seen  timestamptz NOT NULL DEFAULT now(),
+    expires_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS auth_events (
+    id         bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    username   text        NOT NULL,
+    event      text        NOT NULL
+);
+
+CREATE OR REPLACE TRIGGER auth_events_append_only
+    BEFORE UPDATE OR DELETE OR TRUNCATE ON auth_events
+    FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();

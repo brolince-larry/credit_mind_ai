@@ -51,15 +51,47 @@ describe("assessment view", () => {
 describe("server errors", () => {
   it("names the rejected field", async () => {
     reply(422, { detail: [{ field: "AMT_CREDIT", problem: "too small" }] });
-    await expect(createApi("k").assess({})).rejects.toThrow("AMT_CREDIT: too small");
+    await expect(createApi().assess({})).rejects.toThrow("AMT_CREDIT: too small");
   });
 
-  it("keeps a user with a wrong key on the sign-in screen", async () => {
-    reply(401, {});
+  it("keeps a user with a wrong password on the sign-in screen", async () => {
+    reply(401, { detail: "Wrong name or password." });
     render(<App />);
-    await userEvent.type(screen.getByLabelText("Your API key"), "wrong");
+    await userEvent.type(screen.getByLabelText("Name"), "alice");
+    await userEvent.type(screen.getByLabelText("Password"), "wrong");
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(await screen.findByText("That API key was not accepted.")).toBeTruthy();
+    expect(await screen.findByText("Wrong name or password.")).toBeTruthy();
+    expect(screen.queryByText("Sign out")).toBeNull();
+  });
+});
+
+describe("sessions and roles", () => {
+  // answers each request by "METHOD path"
+  const serve = (routes: Record<string, [number, unknown]>) =>
+    vi.stubGlobal("fetch", vi.fn(async (path: string, init: RequestInit) => {
+      const [status, body] = routes[`${init.method} ${path}`];
+      return { ok: status < 300, status, json: async () => body };
+    }));
+  const auditor: [number, unknown] = [200, { username: "audrey", role: "auditor" }];
+
+  it("restores a session, and offers an auditor no way to assess", async () => {
+    serve({ "GET /v1/session": auditor });
+    render(<App />);
+    expect(await screen.findByText("audrey (auditor)")).toBeTruthy();
     expect(screen.queryByText("New assessment")).toBeNull();
+    expect(screen.getByText(/read-only/)).toBeTruthy();
+  });
+
+  it("offers no decision form without permission", () => {
+    render(<AssessmentView record={record} />);
+    expect(screen.queryByRole("button", { name: "Record decision" })).toBeNull();
+  });
+
+  it("returns to sign-in when the session has ended", async () => {
+    serve({ "GET /v1/session": auditor, "GET /v1/assessments?limit=50": [401, { detail: "Sign in." }] });
+    render(<App />);
+    await userEvent.click(await screen.findByRole("button", { name: "Recent" }));
+    expect(await screen.findByRole("button", { name: "Sign in" })).toBeTruthy();
+    expect(screen.queryByText("audrey (auditor)")).toBeNull();
   });
 });

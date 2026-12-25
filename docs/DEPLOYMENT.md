@@ -1,0 +1,66 @@
+# Deployment
+
+Three containers: PostgreSQL, the API, and Caddy, which serves the dashboard over HTTPS and passes
+`/v1` to the API. Only Caddy is reachable from outside.
+
+## First start
+
+You need Docker, and a trained model in `models/` (see the [README](../README.md)).
+
+```powershell
+Copy-Item .env.example .env        # then fill in the two passwords
+docker compose up -d --build
+docker compose run --rm init python scripts/manage_users.py add yourname
+```
+
+Open https://localhost. The browser warns about the certificate, because Caddy issued it itself.
+
+## Accounts
+
+```powershell
+docker compose run --rm init python scripts/manage_users.py add NAME --role auditor
+docker compose run --rm init python scripts/manage_users.py reset-password NAME
+docker compose run --rm init python scripts/manage_users.py disable NAME
+docker compose run --rm init python scripts/manage_users.py list
+```
+
+`officer` can assess and decide; `auditor` can only read. Five failed attempts lock an account for 15
+minutes (`enable NAME` unlocks it). Sessions end after 30 idle minutes or 8 hours. Sign-ins, failures
+and account changes are recorded in the `auth_events` table.
+
+## Check it
+
+```powershell
+docker compose cp web:/data/caddy/pki/authorities/local/root.crt artifacts/caddy-root.crt
+$env:CREDITMIND_URL = "https://localhost"
+$env:CREDITMIND_CA_CERT = "artifacts/caddy-root.crt"
+$env:CREDITMIND_USER = "yourname"
+$env:CREDITMIND_PASSWORD = "the password you chose"
+python scripts/make_example_request.py 100002
+python scripts/smoke_test_api.py
+```
+
+The check writes test assessments to the audit trail, which cannot be removed. Run it before real use.
+
+## Serving other computers
+
+Set `CREDITMIND_HOSTNAME` to a domain that points at the server and `BIND_ADDRESS=0.0.0.0`. With ports
+80 and 443 open to the internet, Caddy gets a trusted certificate automatically.
+
+## Operating
+
+| Task | Command |
+|---|---|
+| Logs | `docker compose logs -f api` |
+| Stop, keeping data | `docker compose down` |
+| Update | `git pull`, then `docker compose up -d --build` |
+| Back up | `docker compose exec db pg_dump -U postgres -Fc -f /tmp/backup.dump creditmind`, then `docker compose cp db:/tmp/backup.dump .` |
+
+`docker compose down -v` **deletes the database, including the audit trail.** Backups contain applicant
+data: store them encrypted.
+
+## Before real applicant data
+
+This setup is a sound starting point, not a finished production system. Still needed: single sign-on or
+multi-factor sign-in, users changing their own passwords, request rate limiting, encrypted disks and
+automatic backups, a data retention policy, and an independent security review.

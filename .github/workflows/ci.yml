@@ -31,6 +31,15 @@ jobs:
         env:
           CREDITMIND_TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres
 
+  images:
+    runs-on: ubuntu-latest
+    env:
+      POSTGRES_PASSWORD: ci-only
+      APP_DB_PASSWORD: ci-only
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose build
+
   dashboard:
     runs-on: ubuntu-latest
     defaults:

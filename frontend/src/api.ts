@@ -51,23 +51,30 @@ export interface Summary {
   decision: Choice | null;
 }
 
+export interface User {
+  username: string;
+  role: "officer" | "auditor";
+}
+
 export type Application = Record<string, number | string | null>;
 
-export function createApi(key: string) {
-  async function request<T>(path: string, body?: unknown): Promise<T> {
+// The session lives in a cookie that page scripts cannot read; the browser sends it for us.
+export function createApi(onSignedOut: () => void = () => {}) {
+  async function request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
     let response: Response;
     try {
       response = await fetch(path, {
-        method: body === undefined ? "GET" : "POST",
-        headers: { "X-API-Key": key, "Content-Type": "application/json" },
+        method,
+        headers: { "X-CreditMind": "1", "Content-Type": "application/json" },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
     } catch {
       throw new Error("Cannot reach the server.");
     }
-    if (response.ok) return response.json() as Promise<T>;
+    if (response.ok) return (response.status === 204 ? undefined : await response.json()) as T;
 
-    if (response.status === 401) throw new Error("That API key was not accepted.");
+    // a 401 while signing in is a wrong password; anywhere else the session has ended
+    if (response.status === 401 && !(path === "/v1/session" && method === "POST")) onSignedOut();
     const detail = await response.json().then((data) => data.detail, () => null);
     if (Array.isArray(detail)) {
       throw new Error(detail.map((p) => `${p.field}: ${p.problem}`).join("; "));
@@ -75,13 +82,17 @@ export function createApi(key: string) {
     throw new Error(typeof detail === "string" ? detail : `The server returned an error (${response.status}).`);
   }
 
+  const record = (id: string) => `/v1/assessments/${encodeURIComponent(id)}`;
+
   return {
-    checkKey: () => request<unknown>("/v1/fields"),
-    assess: (application: Application) => request<{ assessment_id: string }>("/v1/assessments", application),
-    read: (id: string) => request<AssessmentRecord>(`/v1/assessments/${encodeURIComponent(id)}`),
+    session: () => request<User>("/v1/session"),
+    signIn: (username: string, password: string) => request<User>("/v1/session", "POST", { username, password }),
+    signOut: () => request<void>("/v1/session", "DELETE"),
+    assess: (application: Application) => request<{ assessment_id: string }>("/v1/assessments", "POST", application),
+    read: (id: string) => request<AssessmentRecord>(record(id)),
     recent: () => request<Summary[]>("/v1/assessments?limit=50"),
     decide: (id: string, decision: Choice, reason: string) =>
-      request<Decision>(`/v1/assessments/${encodeURIComponent(id)}/decisions`, { decision, reason }),
+      request<Decision>(`${record(id)}/decisions`, "POST", { decision, reason }),
   };
 }
 

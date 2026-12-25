@@ -6,18 +6,23 @@ from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from fastapi.security import APIKeyHeader
+from fastapi.security import APIKeyCookie, APIKeyHeader
 from pydantic import BaseModel, ConfigDict, Field
 
 from creditmind.api.schemas import build_application_model
+from creditmind.auth.service import OFFICER, SESSION_HOURS, AuthService, User
 from creditmind.decision.assessment import DEFAULT_MODEL, AssessmentService
 from creditmind.storage.postgres import PostgresStore, StorageError
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
+SESSION_COOKIE = "creditmind_session"
+session_cookie = APIKeyCookie(name=SESSION_COOKIE, auto_error=False)
+# another website cannot make a browser send this header here, which blocks forged requests
+BROWSER_HEADER = "X-CreditMind"
 log = logging.getLogger("creditmind")
 
 
@@ -27,6 +32,13 @@ class Decision(BaseModel):
 
     decision: Literal["approve", "decline", "refer"]
     reason: str = Field(min_length=1, max_length=2000)
+
+
+class Credentials(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=200)
 
 
 def parse_api_keys(users: str | None, single: str | None) -> dict[str, str]:
@@ -44,18 +56,39 @@ def parse_api_keys(users: str | None, single: str | None) -> dict[str, str]:
     return keys
 
 
-def create_app(service: AssessmentService, api_keys: dict[str, str], store) -> FastAPI:
-    app = FastAPI(title="CreditMind AI", version="0.2.0")
+def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth: AuthService | None = None,
+               cookie_secure: bool = True, docs: bool = True) -> FastAPI:
+    app = FastAPI(title="CreditMind AI", version="0.3.0", docs_url="/docs" if docs else None,
+                  redoc_url=None, openapi_url="/openapi.json" if docs else None)
     fields = service.scoring.input_fields()
     Application = build_application_model(fields)
 
-    def current_user(sent: str | None = Depends(api_key_header)) -> str:
-        if not api_keys:
-            raise HTTPException(503, "Server has no API key configured.")
-        for name, key in api_keys.items():
-            if sent and secrets.compare_digest(sent.encode(), key.encode()):
-                return name
-        raise HTTPException(401, "Missing or wrong X-API-Key header.")
+    def require_browser_header(request: Request):
+        if request.method not in ("GET", "HEAD") and BROWSER_HEADER not in request.headers:
+            raise HTTPException(403, f"Missing {BROWSER_HEADER} header.")
+
+    def current_user(request: Request, sent: str | None = Depends(api_key_header),
+                     token: str | None = Depends(session_cookie)) -> User:
+        if not (api_keys or auth):
+            raise HTTPException(503, "Server has no way to sign in configured.")
+        if sent:  # scripts and services
+            for name, key in api_keys.items():
+                if secrets.compare_digest(sent.encode(), key.encode()):
+                    return User(name, OFFICER)
+        elif auth and (user := auth.user_for(token)):  # people, in a browser
+            require_browser_header(request)
+            return user
+        raise HTTPException(401, "Sign in, or send a valid X-API-Key header.")
+
+    def officer(user: User = Depends(current_user)) -> User:
+        if user.role != OFFICER:
+            raise HTTPException(403, "Your role can view assessments but not create or decide them.")
+        return user
+
+    def accounts() -> AuthService:
+        if auth is None:
+            raise HTTPException(503, "No account database configured (CREDITMIND_DATABASE_URL).")
+        return auth
 
     def audit_store():
         if store is None:
@@ -80,17 +113,44 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store) -> F
     def health():
         return {"status": "ok"}
 
+    @app.middleware("http")
+    async def no_caching(request: Request, call_next):
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.post("/v1/session", dependencies=[Depends(require_browser_header)])
+    def sign_in(body: Credentials, response: Response, service: AuthService = Depends(accounts)):
+        signed_in = service.sign_in(body.username, body.password)
+        if signed_in is None:
+            raise HTTPException(401, "Wrong name or password, or the account is locked or disabled.")
+        token, user = signed_in
+        response.set_cookie(SESSION_COOKIE, token, max_age=SESSION_HOURS * 3600, path="/",
+                            httponly=True, secure=cookie_secure, samesite="strict")
+        return {"username": user.name, "role": user.role}
+
+    @app.get("/v1/session")
+    def who_am_i(user: User = Depends(current_user)):
+        return {"username": user.name, "role": user.role}
+
+    @app.delete("/v1/session", status_code=204, dependencies=[Depends(require_browser_header)])
+    def sign_out(token: str | None = Depends(session_cookie), service: AuthService = Depends(accounts)):
+        service.sign_out(token)
+        response = Response(status_code=204)
+        response.delete_cookie(SESSION_COOKIE, path="/")
+        return response
+
     @app.get("/v1/fields", dependencies=[Depends(current_user)])
     def list_fields():
         return {name: "number" if kind is float else "text" for name, kind in fields.items()}
 
     @app.post("/v1/assessments")
-    def assess(application: Application, user: str = Depends(current_user),
+    def assess(application: Application, user: User = Depends(officer),
                audit=Depends(audit_store)):
         inputs = application.model_dump()
         result = service.assess(inputs)
         # saved first: a result that cannot be recorded is not handed out
-        assessment_id = audit.save_assessment(user, inputs, result)
+        assessment_id = audit.save_assessment(user.name, inputs, result)
         return {"assessment_id": assessment_id} | result
 
     @app.get("/v1/assessments", dependencies=[Depends(current_user)])
@@ -105,9 +165,9 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store) -> F
         return record
 
     @app.post("/v1/assessments/{assessment_id}/decisions", status_code=201)
-    def decide(assessment_id: UUID, body: Decision, user: str = Depends(current_user),
+    def decide(assessment_id: UUID, body: Decision, user: User = Depends(officer),
                audit=Depends(audit_store)):
-        saved = audit.save_decision(assessment_id, user, body.decision, body.reason)
+        saved = audit.save_decision(assessment_id, user.name, body.decision, body.reason)
         if saved is None:
             raise HTTPException(404, "No such assessment.")
         return saved
@@ -122,4 +182,9 @@ def create_default_app() -> FastAPI:
     database = os.environ.get("CREDITMIND_DATABASE_URL")
     keys = parse_api_keys(os.environ.get("CREDITMIND_API_KEYS"), os.environ.get("CREDITMIND_API_KEY"))
     service = AssessmentService.load(Path(bundle), Path(policy))
-    return create_app(service, keys, PostgresStore(database) if database else None)
+    store = PostgresStore(database) if database else None
+    return create_app(
+        service, keys, store, AuthService(store) if store else None,
+        cookie_secure=os.environ.get("CREDITMIND_COOKIE_SECURE", "true").lower() != "false",
+        docs=os.environ.get("CREDITMIND_DOCS", "on").lower() != "off",
+    )

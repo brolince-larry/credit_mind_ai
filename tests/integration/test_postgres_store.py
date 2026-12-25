@@ -1,12 +1,14 @@
 """Runs against a real, disposable database. Skipped unless one is named."""
 import os
+import time
 from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
 import pytest
 
+from creditmind.auth import totp
 from creditmind.auth.passwords import hash_password
-from creditmind.auth.service import MAX_FAILURES, AuthService
+from creditmind.auth.service import MAX_FAILURES, AuthService, CodeRequired
 from creditmind.storage.postgres import APP_ROLE, PostgresStore, StorageError
 
 URL = os.environ.get("CREDITMIND_TEST_DATABASE_URL")
@@ -125,7 +127,7 @@ def test_the_api_login_cannot_tamper(store, account):
         "DELETE FROM assessments",
         "ALTER TABLE assessments DISABLE TRIGGER assessments_append_only",
         "DROP TABLE decisions",
-        "UPDATE users SET password_hash = 'x'",
+        "UPDATE users SET active = true",
         "UPDATE users SET role = 'officer'",
         "DELETE FROM auth_events",
     ]:
@@ -149,3 +151,27 @@ def test_work_queue_and_overview_count_each_application_once(store):
     for name in ("assessed", "awaiting", "awaiting_review", "needs_review", "from_20"):
         assert after[name] - before[name] == 1, name
     assert after["approve"] == before["approve"]
+
+
+def test_two_step_and_password_change_in_the_database(store, account):
+    now = [time.time()]
+    auth = AuthService(store, lambda: now[0])
+    token, user = auth.sign_in(account, "correct horse battery")
+    other, _ = auth.sign_in(account, "correct horse battery")
+
+    secret = auth.start_two_step(user, "correct horse battery")
+    codes = auth.enable_two_step(user, token, totp.code_at(secret, int(now[0] // 30)))
+    assert auth.user_for(other) is None and auth.user_for(token).two_step
+
+    with pytest.raises(CodeRequired):
+        auth.sign_in(account, "correct horse battery")
+    now[0] += 30
+    code = totp.code_at(secret, int(now[0] // 30))
+    assert auth.sign_in(account, "correct horse battery", code)
+    assert auth.sign_in(account, "correct horse battery", code) is None  # replay
+    assert auth.sign_in(account, "correct horse battery", codes[0])
+    assert auth.sign_in(account, "correct horse battery", codes[0]) is None
+
+    assert auth.change_password(auth.user_for(token), token, "correct horse battery", "another long passphrase")
+    assert store.reset_two_step(account)
+    assert auth.sign_in(account, "another long passphrase")

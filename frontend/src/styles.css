@@ -49,7 +49,7 @@ input:not([type="radio"]):not([type="file"]), textarea { display: block; width: 
   color: inherit; background: var(--page); border: 1px solid var(--line); border-radius: 6px; }
 button, .button { display: inline-block; font: inherit; padding: 7px 14px; margin-right: 8px; border-radius: 6px;
   border: 1px solid var(--line); background: var(--surface); color: inherit; cursor: pointer; text-decoration: none; }
-button[type="submit"].primary, .button.primary, .signin button, .decisions button[type="submit"] {
+button[type="submit"].primary, .button.primary, .signin button, .decisions button[type="submit"], .account-forms button[type="submit"] {
   background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
 button:disabled { opacity: 0.6; cursor: wait; }
 fieldset { border: 0; padding: 0; margin: 0 0 8px; min-width: 0; }
@@ -87,6 +87,15 @@ th { font-size: 13px; color: var(--muted); font-weight: 600; }
 th, td { text-align: left; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 tr:last-child td { border-bottom: 0; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* account */
+.account-forms { max-width: 560px; }
+.account-forms .hint { margin-top: 0; }
+.account-forms input { margin-bottom: 4px; }
+.qr { display: block; margin: 8px 0; width: 200px; height: 200px; background: #fff; border-radius: 6px; }
+.secret { font-family: ui-monospace, monospace; overflow-wrap: anywhere; user-select: all; }
+.codes { columns: 2; font-family: ui-monospace, monospace; padding-left: 20px; }
+.success { border-left: 4px solid var(--accent); padding-left: 8px; }
 
 /* one assessment */
 .split { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 0 16px; align-items: start; margin-top: 12px; }

@@ -34,10 +34,12 @@ React dashboard -> FastAPI -> AssessmentService -> ScoringService (clean, featur
 | Policy in a file, outside the model | Lenders change rules without retraining; each result records the policy used | File needs change control |
 | "Needs review", never approve or reject | A person stays accountable | Slower than automation |
 | Append-only audit tables | Past results cannot be quietly edited | A database administrator can still drop triggers |
-| Own accounts, server-side sessions | No identity provider available; sessions can be ended at once | No single sign-on or second factor yet |
+| Own accounts, server-side sessions | No identity provider available; sessions can be ended at once | No single sign-on yet |
 | scrypt from the standard library | A recognised password hash with no extra dependency | Argon2id is the newer first choice |
+| Two-step codes (TOTP) written with the standard library | Works with common authenticator apps; a stolen password is not enough | The shared secret is stored unencrypted in the database |
+| Request limits in memory | No extra service to run | Each server process counts separately, and restarting resets them |
 | API keys kept for scripts | Services cannot type a password | Keys do not expire |
-| Restricted database login for the API | It cannot alter or delete the audit trail or change passwords | A second password to manage |
+| Restricted database login for the API | It cannot alter or delete the audit trail, or create, disable or promote accounts | A second password to manage |
 | Caddy in front | HTTPS and certificates with a few lines of configuration | One more container |
 | No chart or component library | Few screens; fewer dependencies | Components are hand-made |
 

@@ -1,4 +1,6 @@
 """HTTP layer. All lending logic lives in AssessmentService."""
+import base64
+import io
 import logging
 import os
 import secrets
@@ -6,14 +8,17 @@ from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
+import segno
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyCookie, APIKeyHeader
 from pydantic import BaseModel, ConfigDict, Field
 
+from creditmind.api.limits import RateLimiter
 from creditmind.api.schemas import build_application_model
-from creditmind.auth.service import OFFICER, SESSION_HOURS, AuthService, User
+from creditmind.auth.service import OFFICER, SESSION_HOURS, AuthService, CodeRequired, User
+from creditmind.auth.totp import setup_uri
 from creditmind.decision.assessment import DEFAULT_MODEL, AssessmentService
 from creditmind.storage.postgres import PostgresStore, StorageError
 
@@ -39,6 +44,33 @@ class Credentials(BaseModel):
 
     username: str = Field(min_length=1, max_length=64)
     password: str = Field(min_length=1, max_length=200)
+    code: str | None = Field(None, max_length=20)  # two-step sign-in
+
+
+class Password(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    password: str = Field(min_length=1, max_length=200)
+
+
+class PasswordChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    current_password: str = Field(min_length=1, max_length=200)
+    new_password: str = Field(min_length=1, max_length=200)
+
+
+class Code(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    code: str = Field(min_length=6, max_length=10)
+
+
+def qr_image(text: str) -> str:
+    buffer = io.BytesIO()
+    # black on white in every theme, so phones can read it
+    segno.make(text).save(buffer, kind="svg", scale=5, dark="#000", light="#fff")
+    return "data:image/svg+xml;base64," + base64.b64encode(buffer.getvalue()).decode()
 
 
 def parse_api_keys(users: str | None, single: str | None) -> dict[str, str]:
@@ -60,6 +92,22 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
                cookie_secure: bool = True, docs: bool = True) -> FastAPI:
     app = FastAPI(title="CreditMind AI", version="0.3.0", docs_url="/docs" if docs else None,
                   redoc_url=None, openapi_url="/openapi.json" if docs else None)
+    # per client address: password checks are expensive and are what gets attacked
+    password_limit = RateLimiter(10, 60)
+    request_limit = RateLimiter(300, 60)
+
+    def too_many(seconds: int) -> JSONResponse:
+        return JSONResponse({"detail": f"Too many requests. Try again in {seconds} seconds."},
+                            status_code=429, headers={"Retry-After": str(seconds)})
+
+    def client_of(request: Request) -> str:
+        return request.client.host if request.client else "unknown"
+
+    def limit_password_checks(request: Request):
+        seconds = password_limit.retry_after(client_of(request))
+        if seconds:
+            raise HTTPException(429, f"Too many attempts. Try again in {seconds} seconds.",
+                                headers={"Retry-After": str(seconds)})
     fields = service.scoring.input_fields()
     Application = build_application_model(fields)
 
@@ -114,24 +162,34 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
         return {"status": "ok"}
 
     @app.middleware("http")
-    async def no_caching(request: Request, call_next):
-        response = await call_next(request)
+    async def limit_and_do_not_cache(request: Request, call_next):
+        seconds = (request_limit.retry_after(client_of(request))
+                   if request.url.path.startswith("/v1/") else 0)
+        response = too_many(seconds) if seconds else await call_next(request)
         response.headers["Cache-Control"] = "no-store"
         return response
 
-    @app.post("/v1/session", dependencies=[Depends(require_browser_header)])
+    @app.post("/v1/session",
+              dependencies=[Depends(require_browser_header), Depends(limit_password_checks)])
     def sign_in(body: Credentials, response: Response, service: AuthService = Depends(accounts)):
-        signed_in = service.sign_in(body.username, body.password)
+        try:
+            signed_in = service.sign_in(body.username, body.password, body.code)
+        except CodeRequired:
+            return JSONResponse({"detail": "Enter the code from your authenticator app.",
+                                 "code_required": True}, status_code=401)
         if signed_in is None:
-            raise HTTPException(401, "Wrong name or password, or the account is locked or disabled.")
+            raise HTTPException(401, "Wrong name, password or code, or the account is locked or disabled.")
         token, user = signed_in
         response.set_cookie(SESSION_COOKIE, token, max_age=SESSION_HOURS * 3600, path="/",
                             httponly=True, secure=cookie_secure, samesite="strict")
-        return {"username": user.name, "role": user.role}
+        return describe(user)
+
+    def describe(user: User) -> dict:
+        return {"username": user.name, "role": user.role, "two_step": user.two_step}
 
     @app.get("/v1/session")
     def who_am_i(user: User = Depends(current_user)):
-        return {"username": user.name, "role": user.role}
+        return describe(user)
 
     @app.delete("/v1/session", status_code=204, dependencies=[Depends(require_browser_header)])
     def sign_out(token: str | None = Depends(session_cookie), service: AuthService = Depends(accounts)):
@@ -139,6 +197,50 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
         response = Response(status_code=204)
         response.delete_cookie(SESSION_COOKIE, path="/")
         return response
+
+    def own_account(user: User = Depends(current_user), token: str | None = Depends(session_cookie),
+                    sent: str | None = Depends(api_key_header)) -> tuple[User, str]:
+        if sent or not token:
+            raise HTTPException(403, "Sign in with your account to change it.")
+        return user, token
+
+    wrong_password = "That password is not right, or the account is now locked."
+    guarded = [Depends(limit_password_checks)]
+
+    @app.post("/v1/account/password", status_code=204, dependencies=guarded)
+    def change_password(body: PasswordChange, who=Depends(own_account),
+                        service: AuthService = Depends(accounts)):
+        try:
+            changed = service.change_password(*who, body.current_password, body.new_password)
+        except ValueError as error:
+            raise HTTPException(400, str(error))
+        if not changed:
+            raise HTTPException(400, wrong_password)
+        return Response(status_code=204)
+
+    @app.post("/v1/account/two-step/setup", dependencies=guarded)
+    def set_up_two_step(body: Password, who=Depends(own_account), service: AuthService = Depends(accounts)):
+        user, _ = who
+        try:
+            secret = service.start_two_step(user, body.password)
+        except ValueError as error:
+            raise HTTPException(400, str(error))
+        if secret is None:
+            raise HTTPException(400, wrong_password)
+        return {"secret": secret, "qr": qr_image(setup_uri(secret, user.name))}
+
+    @app.post("/v1/account/two-step/enable", dependencies=guarded)
+    def enable_two_step(body: Code, who=Depends(own_account), service: AuthService = Depends(accounts)):
+        codes = service.enable_two_step(*who, body.code)
+        if codes is None:
+            raise HTTPException(400, "That code is not right. Check the app and your phone's clock.")
+        return {"recovery_codes": codes}
+
+    @app.post("/v1/account/two-step/disable", status_code=204, dependencies=guarded)
+    def disable_two_step(body: Password, who=Depends(own_account), service: AuthService = Depends(accounts)):
+        if not service.disable_two_step(*who, body.password):
+            raise HTTPException(400, wrong_password)
+        return Response(status_code=204)
 
     @app.get("/v1/fields", dependencies=[Depends(current_user)])
     def list_fields():

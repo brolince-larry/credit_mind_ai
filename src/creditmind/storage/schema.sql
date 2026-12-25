@@ -62,3 +62,9 @@ CREATE TABLE IF NOT EXISTS auth_events (
 CREATE OR REPLACE TRIGGER auth_events_append_only
     BEFORE UPDATE OR DELETE OR TRUNCATE ON auth_events
     FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();
+
+-- Two-step sign-in (added after the first accounts, so altered in place).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret text;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled boolean NOT NULL DEFAULT false;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_last_step bigint;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS recovery_codes text[] NOT NULL DEFAULT '{}';

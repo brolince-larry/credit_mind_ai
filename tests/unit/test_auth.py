@@ -20,7 +20,8 @@ class MemoryAccounts:
 
     def add(self, name, role="officer"):
         self.users[name] = {"password_hash": hash_password(PASSWORD), "role": role,
-                            "active": True, "failed": 0, "locked_until": None}
+                            "active": True, "failed": 0, "locked_until": None,
+                            "totp_secret": None, "totp_enabled": False, "step": 0, "recovery": []}
 
     def register_attempt(self, name, max_failures, lock_minutes):
         user = self.users.get(name)
@@ -47,7 +48,33 @@ class MemoryAccounts:
             return None
         user = self.users[s["name"]]
         s["seen"] = self.minutes
-        return {"username": s["name"], "role": user["role"]} if user["active"] else None
+        found = {"username": s["name"], "role": user["role"], "totp_enabled": user["totp_enabled"]}
+        return found if user["active"] else None
+
+    def delete_other_sessions(self, name, keep):
+        self.sessions = {k: v for k, v in self.sessions.items() if v["name"] != name or k == keep}
+
+    def set_password(self, name, password_hash):
+        self.users[name]["password_hash"] = password_hash
+
+    def set_totp(self, name, secret, enabled, recovery):
+        self.users[name] |= {"totp_secret": secret, "totp_enabled": enabled, "recovery": recovery, "step": 0}
+
+    def pending_totp(self, name):
+        user = self.users[name]
+        return None if user["totp_enabled"] else user["totp_secret"]
+
+    def use_totp_step(self, name, step):
+        fresh = step > self.users[name]["step"]
+        self.users[name]["step"] = max(step, self.users[name]["step"])
+        return fresh
+
+    def use_recovery_code(self, name, code_hash):
+        codes = self.users[name]["recovery"]
+        if code_hash not in codes:
+            return False
+        codes.remove(code_hash)
+        return True
 
     def delete_session(self, token_hash):
         self.sessions.pop(token_hash, None)
@@ -85,7 +112,7 @@ def test_passwords_are_salted_and_verified():
 
 def test_signing_in_sets_a_protected_cookie(client):
     response = sign_in(client, " Alice ")
-    assert response.json() == {"username": "alice", "role": "officer"}
+    assert response.json() == {"username": "alice", "role": "officer", "two_step": False}
     cookie = response.headers["set-cookie"].lower()
     for flag in ("httponly", "secure", "samesite=strict"):
         assert flag in cookie

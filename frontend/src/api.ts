@@ -54,6 +54,13 @@ export interface Summary {
 export interface User {
   username: string;
   role: "officer" | "auditor";
+  two_step: boolean;
+}
+
+export class ApiError extends Error {
+  constructor(message: string, readonly codeRequired = false) {
+    super(message);
+  }
 }
 
 export interface OverviewData {
@@ -97,18 +104,28 @@ export function createApi(onSignedOut: () => void = () => {}) {
 
     // a 401 while signing in is a wrong password; anywhere else the session has ended
     if (response.status === 401 && !(path === "/v1/session" && method === "POST")) onSignedOut();
-    const detail = await response.json().then((data) => data.detail, () => null);
+    const data = await response.json().then((body) => body, () => null);
+    const detail = data?.detail;
     if (Array.isArray(detail)) {
-      throw new Error(detail.map((p) => `${p.field}: ${p.problem}`).join("; "));
+      throw new ApiError(detail.map((p) => `${p.field}: ${p.problem}`).join("; "));
     }
-    throw new Error(typeof detail === "string" ? detail : `The server returned an error (${response.status}).`);
+    throw new ApiError(typeof detail === "string" ? detail : `The server returned an error (${response.status}).`,
+      data?.code_required === true);
   }
 
   const record = (id: string) => `/v1/assessments/${encodeURIComponent(id)}`;
 
   return {
     session: () => request<User>("/v1/session"),
-    signIn: (username: string, password: string) => request<User>("/v1/session", "POST", { username, password }),
+    signIn: (username: string, password: string, code?: string) =>
+      request<User>("/v1/session", "POST", { username, password, code }),
+    changePassword: (current_password: string, new_password: string) =>
+      request<void>("/v1/account/password", "POST", { current_password, new_password }),
+    setUpTwoStep: (password: string) =>
+      request<{ secret: string; qr: string }>("/v1/account/two-step/setup", "POST", { password }),
+    enableTwoStep: (code: string) =>
+      request<{ recovery_codes: string[] }>("/v1/account/two-step/enable", "POST", { code }),
+    disableTwoStep: (password: string) => request<void>("/v1/account/two-step/disable", "POST", { password }),
     signOut: () => request<void>("/v1/session", "DELETE"),
     assess: (application: Application) => request<{ assessment_id: string }>("/v1/assessments", "POST", application),
     read: (id: string) => request<AssessmentRecord>(record(id)),

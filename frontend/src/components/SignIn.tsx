@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from "react";
-import type { Api, User } from "../api";
+import { ApiError, type Api, type User } from "../api";
 
 export default function SignIn({ api, onSignedIn }: { api: Api; onSignedIn: (user: User) => void }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [needsCode, setNeedsCode] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -12,9 +14,10 @@ export default function SignIn({ api, onSignedIn }: { api: Api; onSignedIn: (use
     setError("");
     setBusy(true);
     try {
-      onSignedIn(await api.signIn(username, password));
+      onSignedIn(await api.signIn(username, password, needsCode ? code.trim() : undefined));
     } catch (problem) {
-      setError((problem as Error).message);
+      if (problem instanceof ApiError && problem.codeRequired) setNeedsCode(true);
+      else setError((problem as Error).message);
       setBusy(false);
     }
   }
@@ -34,6 +37,13 @@ export default function SignIn({ api, onSignedIn }: { api: Api; onSignedIn: (use
         <input type="password" autoComplete="current-password" value={password}
           onChange={(e) => setPassword(e.target.value)} required />
       </label>
+      {needsCode && (
+        <label>
+          Code from your authenticator app
+          <input autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} autoFocus required />
+          <span className="hint">Lost your phone? Enter one of your recovery codes.</span>
+        </label>
+      )}
       {error && <p role="alert" className="error">{error}</p>}
       <button type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
       <p className="hint">Forgotten your password? Ask your administrator to reset it.</p>

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { createApi, type User } from "./api";
+import AccountPage from "./components/AccountPage";
 import ApplicationForm from "./components/ApplicationForm";
 import AssessmentPage from "./components/AssessmentPage";
 import Overview from "./components/Overview";
@@ -42,7 +43,9 @@ export default function App() {
   return (
     <Shell user={user} route={route} onSignOut={signOut}>
       {error && <p role="alert" className="error">{error}</p>}
-      {route.page === "queue" ? (
+      {route.page === "account" ? (
+        <AccountPage api={api} user={user} onChange={setUser} />
+      ) : route.page === "queue" ? (
         <Queue api={api} />
       ) : route.page === "assessment" ? (
         <AssessmentPage key={route.id} api={api} id={route.id} canDecide={officer} />

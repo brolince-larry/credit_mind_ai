@@ -10,12 +10,14 @@ from psycopg.types.json import Jsonb
 SCHEMA = Path(__file__).with_name("schema.sql")
 APP_ROLE = "creditmind_app"
 
-# what the running API may do: it cannot change the tables, the audit trail or anyone's password
+# what the running API may do: it cannot change the tables or the audit trail, nor create,
+# disable or promote accounts
 GRANTS = f"""
 GRANT USAGE ON SCHEMA public TO {APP_ROLE};
 GRANT SELECT, INSERT ON assessments, decisions TO {APP_ROLE};
 GRANT SELECT ON users TO {APP_ROLE};
-GRANT UPDATE (failed_attempts, locked_until) ON users TO {APP_ROLE};
+GRANT UPDATE (failed_attempts, locked_until, password_hash, totp_secret, totp_enabled,
+              totp_last_step, recovery_codes) ON users TO {APP_ROLE};
 GRANT SELECT, INSERT, UPDATE, DELETE ON sessions TO {APP_ROLE};
 GRANT INSERT ON auth_events TO {APP_ROLE};
 """
@@ -61,7 +63,7 @@ class PostgresStore:
             f"""UPDATE users SET failed_attempts = {counted},
                    locked_until = CASE WHEN {counted} >= %s THEN now() + make_interval(mins => %s) END
                WHERE username = %s AND active AND (locked_until IS NULL OR locked_until <= now())
-               RETURNING password_hash, role""",
+               RETURNING password_hash, role, totp_secret, totp_enabled""",
             (max_failures, lock_minutes, username),
         ).fetchone())
 
@@ -83,7 +85,7 @@ class PostgresStore:
             """UPDATE sessions s SET last_seen = now() FROM users u
                WHERE s.token_hash = %s AND u.username = s.username AND u.active
                  AND s.expires_at > now() AND s.last_seen > now() - make_interval(mins => %s)
-               RETURNING u.username, u.role""",
+               RETURNING u.username, u.role, u.totp_enabled""",
             (token_hash, idle_minutes),
         ).fetchone())
 
@@ -94,7 +96,54 @@ class PostgresStore:
         self._run(lambda c: c.execute(
             "INSERT INTO auth_events (username, event) VALUES (%s, %s)", (username, event)))
 
+    def delete_other_sessions(self, username: str, keep_hash: str) -> None:
+        self._run(lambda c: c.execute(
+            "DELETE FROM sessions WHERE username = %s AND token_hash <> %s", (username, keep_hash)))
+
+    def set_password(self, username: str, password_hash: str) -> None:
+        self._run(lambda c: c.execute(
+            "UPDATE users SET password_hash = %s WHERE username = %s", (password_hash, username)))
+
+    def set_totp(self, username: str, secret: str | None, enabled: bool, recovery: list[str]) -> None:
+        self._run(lambda c: c.execute(
+            """UPDATE users SET totp_secret = %s, totp_enabled = %s, recovery_codes = %s::text[],
+                   totp_last_step = NULL WHERE username = %s""",
+            (secret, enabled, recovery, username)))
+
+    def pending_totp(self, username: str) -> str | None:
+        row = self._run(lambda c: c.execute(
+            "SELECT totp_secret FROM users WHERE username = %s AND NOT totp_enabled", (username,)
+        ).fetchone())
+        return row and row["totp_secret"]
+
+    def use_totp_step(self, username: str, step: int) -> bool:
+        """False if this code, or a later one, was already used."""
+        return bool(self._run(lambda c: c.execute(
+            """UPDATE users SET totp_last_step = %s
+               WHERE username = %s AND coalesce(totp_last_step, 0) < %s RETURNING 1""",
+            (step, username, step)).fetchone()))
+
+    def use_recovery_code(self, username: str, code_hash: str) -> bool:
+        return bool(self._run(lambda c: c.execute(
+            """UPDATE users SET recovery_codes = array_remove(recovery_codes, %s)
+               WHERE username = %s AND %s = ANY(recovery_codes) RETURNING 1""",
+            (code_hash, username, code_hash)).fetchone()))
+
     # accounts: administration, needs the database owner
+
+    def reset_two_step(self, username: str) -> bool:
+        """For a lost phone. Ends the user's sessions."""
+        def work(c):
+            changed = c.execute(
+                """UPDATE users SET totp_secret = NULL, totp_enabled = false, totp_last_step = NULL,
+                       recovery_codes = '{}' WHERE username = %s RETURNING 1""", (username,)).fetchone()
+            if changed:
+                c.execute("DELETE FROM sessions WHERE username = %s", (username,))
+                c.execute("INSERT INTO auth_events (username, event) VALUES (%s, 'two_step_reset')",
+                          (username,))
+            return bool(changed)
+
+        return self._run(work)
 
     def add_user(self, username: str, password_hash: str, role: str) -> bool:
         """False if the name is taken."""
@@ -130,7 +179,8 @@ class PostgresStore:
 
     def list_users(self) -> list[dict]:
         return self._run(lambda c: c.execute(
-            "SELECT username, role, active, locked_until > now() AS locked FROM users ORDER BY username"
+            """SELECT username, role, active, totp_enabled, locked_until > now() AS locked
+               FROM users ORDER BY username"""
         ).fetchall())
 
     def save_assessment(self, actor: str, inputs: dict, result: dict) -> str:

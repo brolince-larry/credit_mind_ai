@@ -3,6 +3,7 @@
     python scripts/manage_users.py add NAME [--role officer|auditor]
     python scripts/manage_users.py reset-password NAME
     python scripts/manage_users.py disable NAME | enable NAME | list
+    python scripts/manage_users.py reset-two-step NAME     for a lost phone
 
 enable also unlocks an account locked by failed sign-ins. Nothing shows while you
 type a password. Automation may set CREDITMIND_NEW_PASSWORD instead.
@@ -35,7 +36,7 @@ def new_password_hash() -> str:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("action", choices=["add", "reset-password", "disable", "enable", "list"])
+    parser.add_argument("action", choices=["add", "reset-password", "reset-two-step", "disable", "enable", "list"])
     parser.add_argument("name", nargs="?")
     parser.add_argument("--role", choices=ROLES, default=OFFICER)
     args = parser.parse_args()
@@ -48,7 +49,8 @@ def main():
     if args.action == "list":
         for user in store.list_users():
             state = "disabled" if not user["active"] else "locked" if user["locked"] else "active"
-            print(f"{user['username']:<20} {user['role']:<8} {state}")
+            two_step = "two-step" if user["totp_enabled"] else ""
+            print(f"{user['username']:<20} {user['role']:<8} {state:<9} {two_step}")
         return
     name = (args.name or "").strip().lower()
     if not name:
@@ -57,6 +59,9 @@ def main():
     if args.action == "add":
         if not store.add_user(name, new_password_hash(), args.role):
             raise SystemExit(f"'{name}' already exists.")
+    elif args.action == "reset-two-step":
+        if not store.reset_two_step(name):
+            raise SystemExit(f"No account '{name}'.")
     else:
         change = ({"password_hash": new_password_hash()} if args.action == "reset-password"
                   else {"active": args.action == "enable"})

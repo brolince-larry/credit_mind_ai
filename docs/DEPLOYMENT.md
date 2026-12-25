@@ -25,7 +25,10 @@ docker compose run --rm init python scripts/manage_users.py list
 ```
 
 `officer` can assess and decide; `auditor` can only read. Five failed attempts lock an account for 15
-minutes (`enable NAME` unlocks it). Sessions end after 30 idle minutes or 8 hours. Sign-ins, failures
+minutes (`enable NAME` unlocks it).
+Each user can change their password and turn on two-step sign-in under **Account security**. If someone
+loses both their phone and recovery codes, run `manage_users.py reset-two-step NAME`. Sign-in is limited
+to 10 attempts a minute, and all API calls to 300 a minute, per client address. Sessions end after 30 idle minutes or 8 hours. Sign-ins, failures
 and account changes are recorded in the `auth_events` table.
 
 ## Check it
@@ -61,6 +64,6 @@ data: store them encrypted.
 
 ## Before real applicant data
 
-This setup is a sound starting point, not a finished production system. Still needed: single sign-on or
-multi-factor sign-in, users changing their own passwords, request rate limiting, encrypted disks and
+This setup is a sound starting point, not a finished production system. Still needed: single sign-on, required
+two-step sign-in, a forced password change for new accounts, encrypted disks and
 automatic backups, a data retention policy, and an independent security review.

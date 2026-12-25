@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import AccountPage from "./components/AccountPage";
 import { createApi, type AssessmentRecord } from "./api";
 import AssessmentView from "./components/AssessmentView";
 
@@ -83,7 +84,7 @@ describe("signed in", () => {
   const serve = (role: string, routes: Record<string, [number, unknown]> = {}) => {
     asked.length = 0;
     const all: Record<string, [number, unknown]> = {
-      "GET /v1/session": [200, { username: "audrey", role }],
+      "GET /v1/session": [200, { username: "audrey", role, two_step: false }],
       "GET /v1/overview": [200, overview],
       ...routes,
     };
@@ -137,5 +138,58 @@ describe("read-only view", () => {
   it("offers no decision form without permission", () => {
     render(<AssessmentView record={record} />);
     expect(screen.queryByRole("button", { name: "Record decision" })).toBeNull();
+  });
+});
+
+describe("account security", () => {
+  // each call takes the next answer
+  const answers = (...replies: [number, unknown][]) => {
+    const fetch = vi.fn(async (_path: string, _init: RequestInit) => {
+      const [status, body] = replies.shift()!;
+      return { ok: status < 300, status, json: async () => body };
+    });
+    vi.stubGlobal("fetch", fetch);
+    return fetch;
+  };
+  const user = { username: "alice", role: "officer", two_step: false } as const;
+
+  it("asks for the code only when the server does", async () => {
+    const fetch = answers(
+      [401, { detail: "Sign in." }],
+      [401, { detail: "Enter the code.", code_required: true }],
+      [200, user], [200, overview]);
+    render(<App />);
+    await userEvent.type(await screen.findByLabelText("Name"), "alice");
+    await userEvent.type(screen.getByLabelText("Password"), "correct horse battery");
+    expect(screen.queryByLabelText(/authenticator/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await userEvent.type(await screen.findByLabelText(/authenticator/), "123456");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText("Awaiting a decision")).toBeTruthy();
+    expect(JSON.parse(fetch.mock.calls[2][1].body as string).code).toBe("123456");
+  });
+
+  it("will not send two new passwords that differ", async () => {
+    const fetch = answers();
+    render(<AccountPage api={createApi()} user={user} onChange={vi.fn()} />);
+    await userEvent.type(screen.getByLabelText("Current password"), "correct horse battery");
+    await userEvent.type(screen.getByLabelText("New password"), "a different passphrase");
+    await userEvent.type(screen.getByLabelText("New password again"), "a different passphrasf");
+    await userEvent.click(screen.getByRole("button", { name: "Change password" }));
+    expect(screen.getByText("The two new passwords differ.")).toBeTruthy();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("walks through turning two-step sign-in on", async () => {
+    answers([200, { secret: "ABCD", qr: "data:image/svg+xml;base64,x" }], [200, { recovery_codes: ["aaaaa-bbbbb"] }]);
+    const onChange = vi.fn();
+    render(<AccountPage api={createApi()} user={user} onChange={onChange} />);
+    await userEvent.type(screen.getByLabelText("Your password"), "correct horse battery");
+    await userEvent.click(screen.getByRole("button", { name: "Set up" }));
+    expect(await screen.findByText("ABCD")).toBeTruthy();
+    await userEvent.type(screen.getByLabelText("Six-digit code"), "123456");
+    await userEvent.click(screen.getByRole("button", { name: "Turn on" }));
+    expect(await screen.findByText("aaaaa-bbbbb")).toBeTruthy();
+    expect(onChange).toHaveBeenCalledWith({ ...user, two_step: true });
   });
 });

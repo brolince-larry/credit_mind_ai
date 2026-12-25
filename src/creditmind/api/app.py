@@ -154,8 +154,14 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
         return {"assessment_id": assessment_id} | result
 
     @app.get("/v1/assessments", dependencies=[Depends(current_user)])
-    def recent_assessments(limit: int = Query(50, ge=1, le=200), audit=Depends(audit_store)):
-        return audit.list_assessments(limit)
+    def recent_assessments(limit: int = Query(50, ge=1, le=200), awaiting: bool = False,
+                           application_id: int | None = Query(None, ge=0, le=2**62),
+                           audit=Depends(audit_store)):
+        return audit.list_assessments(limit, awaiting, application_id)
+
+    @app.get("/v1/overview", dependencies=[Depends(current_user)])
+    def overview(days: int = Query(30, ge=1, le=365), audit=Depends(audit_store)):
+        return {"days": days} | audit.overview(days)
 
     @app.get("/v1/assessments/{assessment_id}", dependencies=[Depends(current_user)])
     def read_assessment(assessment_id: UUID, audit=Depends(audit_store)):

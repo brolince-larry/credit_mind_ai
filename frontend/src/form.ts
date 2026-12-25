@@ -8,20 +8,23 @@ export interface FormField {
   label: string;
   required?: boolean;
   years?: boolean; // entered in years, sent as negative days
+  group: "Applicant" | "Loan" | "External credit scores";
 }
 
+export const GROUPS: FormField["group"][] = ["Applicant", "Loan", "External credit scores"];
+
 export const FIELDS: FormField[] = [
-  { name: "SK_ID_CURR", label: "Application ID", required: true },
-  { name: "AMT_INCOME_TOTAL", label: "Income", required: true },
-  { name: "AMT_CREDIT", label: "Loan amount", required: true },
-  { name: "AMT_ANNUITY", label: "Loan instalment" },
-  { name: "AMT_GOODS_PRICE", label: "Price of goods" },
-  { name: "DAYS_BIRTH", label: "Age (years)", required: true, years: true },
-  { name: "DAYS_EMPLOYED", label: "Years in current job", years: true },
-  { name: "CNT_FAM_MEMBERS", label: "Family members" },
-  { name: "EXT_SOURCE_1", label: "External credit score 1 (0 to 1)" },
-  { name: "EXT_SOURCE_2", label: "External credit score 2 (0 to 1)" },
-  { name: "EXT_SOURCE_3", label: "External credit score 3 (0 to 1)" },
+  { group: "Applicant", name: "SK_ID_CURR", label: "Application ID", required: true },
+  { group: "Applicant", name: "DAYS_BIRTH", label: "Age (years)", required: true, years: true },
+  { group: "Applicant", name: "AMT_INCOME_TOTAL", label: "Income", required: true },
+  { group: "Applicant", name: "DAYS_EMPLOYED", label: "Years in current job", years: true },
+  { group: "Applicant", name: "CNT_FAM_MEMBERS", label: "Family members" },
+  { group: "Loan", name: "AMT_CREDIT", label: "Loan amount", required: true },
+  { group: "Loan", name: "AMT_ANNUITY", label: "Loan instalment" },
+  { group: "Loan", name: "AMT_GOODS_PRICE", label: "Price of goods" },
+  { group: "External credit scores", name: "EXT_SOURCE_1", label: "External credit score 1 (0 to 1)" },
+  { group: "External credit scores", name: "EXT_SOURCE_2", label: "External credit score 2 (0 to 1)" },
+  { group: "External credit scores", name: "EXT_SOURCE_3", label: "External credit score 3 (0 to 1)" },
 ];
 
 /** What a field shows: the officer's edit, otherwise the loaded value. */

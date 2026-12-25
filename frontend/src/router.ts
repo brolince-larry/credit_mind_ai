@@ -1,0 +1,29 @@
+import { useEffect, useState } from "react";
+
+// Addresses after "#" keep reload and the back button working without a routing library.
+export type Route =
+  | { page: "overview" }
+  | { page: "queue" }
+  | { page: "new" }
+  | { page: "assessment"; id: string };
+
+export function parse(hash: string): Route {
+  const [page, id] = hash.replace(/^#\/?/, "").split("/");
+  if (page === "assessment" && id) return { page, id: decodeURIComponent(id) };
+  return page === "queue" || page === "new" ? { page } : { page: "overview" };
+}
+
+export const href = (route: Route) =>
+  route.page === "assessment" ? `#/assessment/${encodeURIComponent(route.id)}` : `#/${route.page}`;
+
+export const go = (route: Route) => { window.location.hash = href(route); };
+
+export function useRoute(): Route {
+  const [hash, setHash] = useState(window.location.hash);
+  useEffect(() => {
+    const update = () => setHash(window.location.hash);
+    window.addEventListener("hashchange", update);
+    return () => window.removeEventListener("hashchange", update);
+  }, []);
+  return parse(hash);
+}

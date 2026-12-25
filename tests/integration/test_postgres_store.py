@@ -131,3 +131,21 @@ def test_the_api_login_cannot_tamper(store, account):
     ]:
         with pytest.raises(StorageError, match="permission denied|must be owner"):
             limited._run(lambda c: c.execute(statement))
+
+
+def test_work_queue_and_overview_count_each_application_once(store):
+    application = uuid4().int % 10**12
+    before = store.overview(1)
+    scored = RESULT | {"model": {"probability_of_default": 0.3}}
+    first = store.save_assessment("alice", {"SK_ID_CURR": application}, scored)
+    store.save_decision(first, "alice", "approve", "ok")
+    assert store.list_assessments(awaiting=True, application_id=application) == []
+
+    second = store.save_assessment("alice", {"SK_ID_CURR": application}, scored)  # assessed again
+    [waiting] = store.list_assessments(awaiting=True, application_id=application)
+    assert str(waiting["id"]) == second
+    assert len(store.list_assessments(application_id=application)) == 2
+    after = store.overview(1)
+    for name in ("assessed", "awaiting", "awaiting_review", "needs_review", "from_20"):
+        assert after[name] - before[name] == 1, name
+    assert after["approve"] == before["approve"]

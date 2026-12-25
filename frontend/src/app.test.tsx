@@ -23,7 +23,10 @@ const record: AssessmentRecord = {
 const reply = (status: number, body: unknown) =>
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: status < 300, status, json: async () => body }));
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  window.location.hash = "";
+});
 
 describe("assessment view", () => {
   it("shows the score, warnings, checks and factors", () => {
@@ -57,7 +60,7 @@ describe("server errors", () => {
   it("keeps a user with a wrong password on the sign-in screen", async () => {
     reply(401, { detail: "Wrong name or password." });
     render(<App />);
-    await userEvent.type(screen.getByLabelText("Name"), "alice");
+    await userEvent.type(await screen.findByLabelText("Name"), "alice");
     await userEvent.type(screen.getByLabelText("Password"), "wrong");
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByText("Wrong name or password.")).toBeTruthy();
@@ -65,33 +68,74 @@ describe("server errors", () => {
   });
 });
 
-describe("sessions and roles", () => {
-  // answers each request by "METHOD path"
-  const serve = (routes: Record<string, [number, unknown]>) =>
+const overview = {
+  days: 30, awaiting: 4, awaiting_review: 3, assessed: 8, needs_review: 2, approve: 1, decline: 1,
+  refer: 0, under_5: 3, from_5: 1, from_10: 1, from_20: 3, no_score: 0,
+};
+const row = {
+  id: "abc", created_at: "2026-01-02T10:00:00Z", created_by: "alice", application_id: 7,
+  status: "needs_review", probability: 0.406, decision: null,
+};
+
+describe("signed in", () => {
+  const asked: string[] = [];
+  // answers by "METHOD path"; anything not listed is a test mistake
+  const serve = (role: string, routes: Record<string, [number, unknown]> = {}) => {
+    asked.length = 0;
+    const all: Record<string, [number, unknown]> = {
+      "GET /v1/session": [200, { username: "audrey", role }],
+      "GET /v1/overview": [200, overview],
+      ...routes,
+    };
     vi.stubGlobal("fetch", vi.fn(async (path: string, init: RequestInit) => {
-      const [status, body] = routes[`${init.method} ${path}`];
+      const key = `${init.method} ${path}`;
+      asked.push(key);
+      const [status, body] = all[key];
       return { ok: status < 300, status, json: async () => body };
     }));
-  const auditor: [number, unknown] = [200, { username: "audrey", role: "auditor" }];
+  };
+  const awaiting = "GET /v1/assessments?limit=25&awaiting=true";
 
-  it("restores a session, and offers an auditor no way to assess", async () => {
-    serve({ "GET /v1/session": auditor });
+  it("opens on an overview of the work", async () => {
+    serve("officer");
     render(<App />);
-    expect(await screen.findByText("audrey (auditor)")).toBeTruthy();
-    expect(screen.queryByText("New assessment")).toBeNull();
-    expect(screen.getByText(/read-only/)).toBeTruthy();
+    expect(await screen.findByText("Awaiting a decision")).toBeTruthy();
+    expect(screen.getByText("3 of them need review")).toBeTruthy();
+    expect(screen.getByText("25%")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Assess an application" })).toBeTruthy();
   });
 
-  it("offers no decision form without permission", () => {
-    render(<AssessmentView record={record} />);
-    expect(screen.queryByRole("button", { name: "Record decision" })).toBeNull();
+  it("offers an auditor no way to assess, even by address", async () => {
+    serve("auditor");
+    window.location.hash = "#/new";
+    render(<App />);
+    expect(await screen.findByText("Auditor, read only")).toBeTruthy();
+    expect(screen.queryByText("New assessment")).toBeNull();
+    expect(screen.queryByText("Assess an application")).toBeNull();
+  });
+
+  it("lists what is waiting and can search", async () => {
+    serve("officer", { [awaiting]: [200, [row]], [`${awaiting}&application_id=99`]: [200, []] });
+    window.location.hash = "#/queue";
+    render(<App />);
+    expect((await screen.findByRole("link", { name: "7" })).getAttribute("href")).toBe("#/assessment/abc");
+    await userEvent.type(screen.getByLabelText("Application ID"), "9x9");
+    await userEvent.click(screen.getByRole("button", { name: "Find" }));
+    expect(await screen.findByText("No matching assessment for application 99.")).toBeTruthy();
   });
 
   it("returns to sign-in when the session has ended", async () => {
-    serve({ "GET /v1/session": auditor, "GET /v1/assessments?limit=50": [401, { detail: "Sign in." }] });
+    serve("officer", { [awaiting]: [401, { detail: "Sign in." }] });
+    window.location.hash = "#/queue";
     render(<App />);
-    await userEvent.click(await screen.findByRole("button", { name: "Recent" }));
     expect(await screen.findByRole("button", { name: "Sign in" })).toBeTruthy();
-    expect(screen.queryByText("audrey (auditor)")).toBeNull();
+    expect(window.location.hash).toBe("");
+  });
+});
+
+describe("read-only view", () => {
+  it("offers no decision form without permission", () => {
+    render(<AssessmentView record={record} />);
+    expect(screen.queryByRole("button", { name: "Record decision" })).toBeNull();
   });
 });

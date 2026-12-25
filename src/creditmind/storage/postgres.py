@@ -156,16 +156,55 @@ class PostgresStore:
 
         return self._run(work)
 
-    def list_assessments(self, limit: int = 50) -> list[dict]:
-        """Newest first, without the applicant's inputs."""
+    def list_assessments(self, limit: int = 50, awaiting: bool = False,
+                         application_id: int | None = None) -> list[dict]:
+        """Newest first, without the applicant's inputs.
+
+        awaiting: only applications whose latest assessment has no decision yet.
+        """
+        latest_only = "DISTINCT ON (a.application_id)" if awaiting else ""
+        inner_order = "ORDER BY a.application_id, a.created_at DESC" if awaiting else ""
+        keep = "WHERE decision IS NULL" if awaiting else ""
         return self._run(lambda c: c.execute(
-            """SELECT a.id, a.created_at, a.created_by, a.application_id, a.status,
-                      (a.result -> 'model' ->> 'probability_of_default')::float AS probability,
-                      (SELECT d.decision FROM decisions d WHERE d.assessment_id = a.id
-                       ORDER BY d.id DESC LIMIT 1) AS decision
-               FROM assessments a ORDER BY a.created_at DESC LIMIT %s""",
-            (limit,),
+            f"""SELECT * FROM (
+                   SELECT {latest_only} a.id, a.created_at, a.created_by, a.application_id, a.status,
+                          (a.result -> 'model' ->> 'probability_of_default')::float AS probability,
+                          (SELECT d.decision FROM decisions d WHERE d.assessment_id = a.id
+                           ORDER BY d.id DESC LIMIT 1) AS decision
+                   FROM assessments a
+                   WHERE %(application)s::bigint IS NULL OR a.application_id = %(application)s
+                   {inner_order}) listed
+               {keep} ORDER BY created_at DESC LIMIT %(limit)s""",
+            {"application": application_id, "limit": limit},
         ).fetchall())
+
+    def overview(self, days: int) -> dict:
+        """Counts applications, not repeat assessments: each one's latest result."""
+        return self._run(lambda c: c.execute(
+            """WITH latest AS (
+                   SELECT DISTINCT ON (a.application_id) a.status, a.created_at,
+                          (a.result -> 'model' ->> 'probability_of_default')::float AS p,
+                          (SELECT d.decision FROM decisions d WHERE d.assessment_id = a.id
+                           ORDER BY d.id DESC LIMIT 1) AS decision
+                   FROM assessments a ORDER BY a.application_id, a.created_at DESC),
+               recent AS (SELECT * FROM latest WHERE created_at >= now() - make_interval(days => %s))
+               SELECT
+                   (SELECT count(*) FROM latest WHERE decision IS NULL) AS awaiting,
+                   (SELECT count(*) FROM latest WHERE decision IS NULL AND status = 'needs_review')
+                       AS awaiting_review,
+                   count(*) AS assessed,
+                   count(*) FILTER (WHERE status = 'needs_review') AS needs_review,
+                   count(*) FILTER (WHERE decision = 'approve') AS approve,
+                   count(*) FILTER (WHERE decision = 'decline') AS decline,
+                   count(*) FILTER (WHERE decision = 'refer') AS refer,
+                   count(*) FILTER (WHERE p < 0.05) AS under_5,
+                   count(*) FILTER (WHERE p >= 0.05 AND p < 0.10) AS from_5,
+                   count(*) FILTER (WHERE p >= 0.10 AND p < 0.20) AS from_10,
+                   count(*) FILTER (WHERE p >= 0.20) AS from_20,
+                   count(*) FILTER (WHERE p IS NULL) AS no_score
+               FROM recent""",
+            (days,),
+        ).fetchone())
 
     def monitoring_records(self, model_version: str, days: int) -> list[dict]:
         """The latest assessment of each application, so retries do not count twice."""

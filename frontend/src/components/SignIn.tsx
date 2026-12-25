@@ -20,8 +20,11 @@ export default function SignIn({ api, onSignedIn }: { api: Api; onSignedIn: (use
   }
 
   return (
-    <form className="card narrow" onSubmit={submit}>
-      <h2>Sign in</h2>
+    <main className="signin">
+    <p className="brand">CreditMind<span> AI</span></p>
+    <p className="hint">Explainable credit-risk decision support</p>
+    <form className="card" onSubmit={submit}>
+      <h1>Sign in</h1>
       <label>
         Name
         <input autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} autoFocus required />
@@ -32,7 +35,9 @@ export default function SignIn({ api, onSignedIn }: { api: Api; onSignedIn: (use
           onChange={(e) => setPassword(e.target.value)} required />
       </label>
       {error && <p role="alert" className="error">{error}</p>}
-      <button type="submit" disabled={busy}>Sign in</button>
+      <button type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+      <p className="hint">Forgotten your password? Ask your administrator to reset it.</p>
     </form>
+    </main>
   );
 }

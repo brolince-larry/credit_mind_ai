@@ -1,6 +1,6 @@
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import type { Application } from "../api";
-import { buildApplication, FIELDS, shown } from "../form";
+import { buildApplication, FIELDS, GROUPS, shown } from "../form";
 
 export default function ApplicationForm({ onSubmit }: { onSubmit: (a: Application) => Promise<void> }) {
   const [loaded, setLoaded] = useState<Application>({});
@@ -38,34 +38,40 @@ export default function ApplicationForm({ onSubmit }: { onSubmit: (a: Applicatio
   }
 
   return (
-    <form className="card" onSubmit={submit} noValidate>
-      <h2>New assessment</h2>
-      <label className="file">
-        Load a full application (JSON file)
-        <input type="file" accept="application/json,.json" onChange={load} />
-      </label>
-      <p className="hint">
-        {filled
-          ? `${filled} values loaded. The fields below are the main ones; the rest are sent as loaded.`
-          : "Or type the main values. A score from these alone is much less reliable."}
-      </p>
-      <div className="grid">
-        {FIELDS.map((field) => (
-          <label key={field.name}>
-            {field.label}{field.required && " *"}
-            <input
-              inputMode="decimal"
-              value={shown(field, loaded, edits)}
-              onChange={(e) => setEdits({ ...edits, [field.name]: e.target.value })}
-            />
-          </label>
-        ))}
-      </div>
+    <form onSubmit={submit} noValidate>
+      <div className="page-head"><h1>New assessment</h1></div>
+      <section className="card">
+        <label className="file">
+          Load a full application (JSON file)
+          <input type="file" accept="application/json,.json" onChange={load} />
+        </label>
+        <p className="hint">
+          {filled
+            ? `${filled} values loaded. The fields below are the main ones; the rest are sent as loaded.`
+            : "Or type the main values. A score from these alone is much less reliable."}
+        </p>
+      </section>
+      {GROUPS.map((group) => (
+        <fieldset key={group} className="card">
+          <legend>{group}</legend>
+          <div className="grid">
+            {FIELDS.filter((field) => field.group === group).map((field) => (
+              <label key={field.name}>
+                {field.label}{field.required && " *"}
+                <input
+                  inputMode="decimal"
+                  value={shown(field, loaded, edits)}
+                  onChange={(e) => setEdits({ ...edits, [field.name]: e.target.value })}
+                />
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      ))}
+      <p className="hint">* required</p>
       {error && <p role="alert" className="error">{error}</p>}
-      <button type="submit" disabled={busy}>{busy ? "Assessing…" : "Assess application"}</button>
-      <button type="button" className="secondary" onClick={() => { setLoaded({}); setEdits({}); setError(""); }}>
-        Clear
-      </button>
+      <button type="submit" className="primary" disabled={busy}>{busy ? "Assessing…" : "Assess application"}</button>
+      <button type="button" onClick={() => { setLoaded({}); setEdits({}); setError(""); }}>Clear</button>
     </form>
   );
 }

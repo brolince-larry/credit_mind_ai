@@ -1,0 +1,74 @@
+import { useState, type FormEvent } from "react";
+import type { Api } from "../api";
+import { DECISION_TEXT, percent, STATUS_TEXT, when } from "../format";
+import { href } from "../router";
+import { useLoad } from "../useLoad";
+
+const PAGE = 25;
+const MAX = 200; // the server's limit
+
+export default function Queue({ api }: { api: Api }) {
+  const [awaiting, setAwaiting] = useState(true);
+  const [typed, setTyped] = useState("");
+  const [search, setSearch] = useState("");
+  const [limit, setLimit] = useState(PAGE);
+  const { data: rows, error, loading } = useLoad(
+    () => api.list({ awaiting, applicationId: search, limit }), `${awaiting} ${search} ${limit}`);
+
+  function find(event: FormEvent) {
+    event.preventDefault();
+    setSearch(typed.trim());
+    setLimit(PAGE);
+  }
+
+  const tab = (value: boolean, text: string) => (
+    <button type="button" aria-pressed={awaiting === value}
+      onClick={() => { setAwaiting(value); setLimit(PAGE); }}>{text}</button>
+  );
+
+  return (
+    <>
+      <div className="page-head"><h1>Work queue</h1></div>
+      <div className="toolbar">
+        <div className="tabs">{tab(true, "Awaiting decision")}{tab(false, "All assessments")}</div>
+        <form onSubmit={find} role="search">
+          <input aria-label="Application ID" placeholder="Application ID" inputMode="numeric"
+            value={typed} onChange={(e) => setTyped(e.target.value.replace(/\D/g, ""))} />
+          <button type="submit">Find</button>
+        </form>
+      </div>
+      {error && <p role="alert" className="error">{error}</p>}
+      <section className="card table-card" aria-busy={loading}>
+        {!rows ? <p role="status" className="hint">{error ? "Nothing to show." : "Loading…"}</p>
+          : rows.length === 0 ? (
+            <p className="empty">
+              {search ? `No matching assessment for application ${search}.`
+                : awaiting ? "Nothing is waiting for a decision." : "Nothing assessed yet."}
+            </p>
+          ) : (
+            <table>
+              <thead>
+                <tr><th>Application</th><th>Status</th><th className="num">Model risk</th><th>Decision</th><th>Assessed</th><th>By</th></tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.id}>
+                    <td><a href={href({ page: "assessment", id: row.id })}>{row.application_id}</a></td>
+                    <td><span className={`status ${row.status}`}>{STATUS_TEXT[row.status]}</span></td>
+                    <td className="num">{row.probability === null ? "no score" : percent(row.probability)}</td>
+                    <td>{row.decision ? DECISION_TEXT[row.decision] : <span className="hint">Awaiting</span>}</td>
+                    <td>{when(row.created_at)}</td>
+                    <td>{row.created_by}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+      </section>
+      {rows?.length === limit && limit < MAX && (
+        <button onClick={() => setLimit(Math.min(limit + PAGE, MAX))}>Show more</button>
+      )}
+      {rows?.length === MAX && <p className="hint">Showing the newest {MAX}. Search by application ID for older ones.</p>}
+    </>
+  );
+}

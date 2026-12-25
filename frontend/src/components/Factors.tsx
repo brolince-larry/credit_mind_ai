@@ -29,7 +29,7 @@ export default function Factors({ increases, reduces }: Props) {
 
   return (
     <section className="card">
-      <h3>Why the model scored it this way</h3>
+      <h2>Why the model scored it this way</h2>
       <p className="hint">
         A longer bar means a stronger pull on the score. Bars are not percentage points, and they describe
         the model, not the cause of any repayment problem.

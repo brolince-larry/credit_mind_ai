@@ -56,6 +56,28 @@ export interface User {
   role: "officer" | "auditor";
 }
 
+export interface OverviewData {
+  days: number;
+  awaiting: number;
+  awaiting_review: number;
+  assessed: number;
+  needs_review: number;
+  approve: number;
+  decline: number;
+  refer: number;
+  under_5: number;
+  from_5: number;
+  from_10: number;
+  from_20: number;
+  no_score: number;
+}
+
+export interface ListQuery {
+  awaiting: boolean;
+  applicationId: string;
+  limit: number;
+}
+
 export type Application = Record<string, number | string | null>;
 
 // The session lives in a cookie that page scripts cannot read; the browser sends it for us.
@@ -90,7 +112,12 @@ export function createApi(onSignedOut: () => void = () => {}) {
     signOut: () => request<void>("/v1/session", "DELETE"),
     assess: (application: Application) => request<{ assessment_id: string }>("/v1/assessments", "POST", application),
     read: (id: string) => request<AssessmentRecord>(record(id)),
-    recent: () => request<Summary[]>("/v1/assessments?limit=50"),
+    overview: () => request<OverviewData>("/v1/overview"),
+    list: ({ awaiting, applicationId, limit }: ListQuery) => {
+      const query = new URLSearchParams({ limit: String(limit), awaiting: String(awaiting) });
+      if (applicationId) query.set("application_id", applicationId);
+      return request<Summary[]>(`/v1/assessments?${query}`);
+    },
     decide: (id: string, decision: Choice, reason: string) =>
       request<Decision>(`${record(id)}/decisions`, "POST", { decision, reason }),
   };

@@ -53,9 +53,13 @@ class MemoryStore:
     def get_assessment(self, key):
         return self.records.get(key)
 
-    def list_assessments(self, limit):
+    def list_assessments(self, limit, awaiting=False, application_id=None):
+        self.asked = (limit, awaiting, application_id)
         newest = list(self.records.items())[::-1][:limit]
         return [{"id": str(key), "status": r["result"]["status"]} for key, r in newest]
+
+    def overview(self, days):
+        return {"assessed": len(self.records)}
 
     def save_decision(self, key, actor, decision, reason):
         if key not in self.records:
@@ -181,3 +185,16 @@ def test_recent_assessments_newest_first(client):
     assert [r["id"] for r in listed] == [second, first]
     assert client.get("/v1/assessments").status_code == 401
     assert client.get("/v1/assessments?limit=0", headers=KEY).status_code == 422
+
+
+def test_queue_filters_reach_the_store(client, store):
+    client.get("/v1/assessments?awaiting=true&application_id=7&limit=10", headers=KEY)
+    assert store.asked == (10, True, 7)
+    assert client.get("/v1/assessments?application_id=abc", headers=KEY).status_code == 422
+
+
+def test_overview_needs_sign_in(client):
+    post(client, MINIMAL)
+    assert client.get("/v1/overview", headers=KEY).json() == {"days": 30, "assessed": 1}
+    assert client.get("/v1/overview").status_code == 401
+    assert client.get("/v1/overview?days=0", headers=KEY).status_code == 422

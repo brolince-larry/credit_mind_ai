@@ -1,4 +1,6 @@
-import type { Factor, Status } from "./api";
+import type { Choice, Factor, Status } from "./api";
+
+export const DECISION_TEXT: Record<Choice, string> = { approve: "Approved", decline: "Declined", refer: "Referred" };
 
 export const STATUS_TEXT: Record<Status, string> = {
   needs_review: "Needs review",

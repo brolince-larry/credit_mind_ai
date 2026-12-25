@@ -1,31 +1,29 @@
 import { useEffect, useMemo, useState } from "react";
-import { createApi, type Application, type AssessmentRecord, type Choice, type Summary, type User } from "./api";
+import { createApi, type User } from "./api";
 import ApplicationForm from "./components/ApplicationForm";
-import AssessmentView from "./components/AssessmentView";
-import RecentList from "./components/RecentList";
+import AssessmentPage from "./components/AssessmentPage";
+import Overview from "./components/Overview";
+import Queue from "./components/Queue";
+import Shell from "./components/Shell";
 import SignIn from "./components/SignIn";
-
-type Screen =
-  | { name: "new" }
-  | { name: "recent"; rows: Summary[] }
-  | { name: "record"; record: AssessmentRecord };
+import { go, useRoute } from "./router";
 
 export default function App() {
-  const [user, setUser] = useState<User | null>(null);
-  const [screen, setScreen] = useState<Screen>({ name: "new" });
+  // undefined while we ask the server whether we are still signed in
+  const [user, setUser] = useState<User | null | undefined>(undefined);
   const [error, setError] = useState("");
+  const route = useRoute();
 
-  // forget everything on screen, so the next person at this computer sees none of it
+  // leave no address behind, so the next person at this computer starts at the overview
   const clear = () => {
     setUser(null);
-    setScreen({ name: "new" });
     setError("");
+    window.location.hash = "";
   };
   const api = useMemo(() => createApi(clear), []);
-  const officer = user?.role === "officer";
 
   useEffect(() => {
-    api.session().then(setUser, () => {}); // still signed in after a page reload
+    api.session().then(setUser, () => setUser(null));
   }, [api]);
 
   async function signOut() {
@@ -37,60 +35,25 @@ export default function App() {
     }
   }
 
-  async function show(load: () => Promise<Screen>) {
-    setError("");
-    try {
-      setScreen(await load());
-    } catch (problem) {
-      setError((problem as Error).message);
-    }
-  }
+  if (user === undefined) return <p className="loading" role="status">Loading…</p>;
+  if (user === null) return <SignIn api={api} onSignedIn={setUser} />;
 
-  const openRecord = async (id: string): Promise<Screen> => ({ name: "record", record: await api.read(id) });
-  const openRecent = () => show(async () => ({ name: "recent", rows: await api.recent() }));
-
-  async function assess(application: Application) {
-    const { assessment_id } = await api.assess(application);
-    setScreen(await openRecord(assessment_id));
-  }
-
-  async function decide(id: string, choice: Choice, reason: string) {
-    await api.decide(id, choice, reason);
-    setScreen(await openRecord(id));
-  }
-
+  const officer = user.role === "officer";
   return (
-    <>
-      <header>
-        <h1>CreditMind AI</h1>
-        {user && (
-          <nav>
-            <span className="hint">{user.username} ({user.role})</span>
-            {officer && <button onClick={() => show(async () => ({ name: "new" }))}>New assessment</button>}
-            <button onClick={openRecent}>Recent</button>
-            <button onClick={signOut}>Sign out</button>
-          </nav>
-        )}
-      </header>
-      <main>
-        <p className="banner">Decision support for trained staff. The system does not approve or reject loans.</p>
-        {error && <p role="alert" className="error">{error}</p>}
-        {!user ? (
-          <SignIn api={api} onSignedIn={setUser} />
-        ) : screen.name === "recent" ? (
-          <RecentList rows={screen.rows} onOpen={(id) => show(() => openRecord(id))} />
-        ) : screen.name === "record" ? (
-          <AssessmentView
-            key={screen.record.id}
-            record={screen.record}
-            onDecide={officer ? (choice, reason) => decide(screen.record.id, choice, reason) : undefined}
-          />
-        ) : officer ? (
-          <ApplicationForm onSubmit={assess} />
-        ) : (
-          <p className="card">Your role is read-only. Open “Recent” to review assessments.</p>
-        )}
-      </main>
-    </>
+    <Shell user={user} route={route} onSignOut={signOut}>
+      {error && <p role="alert" className="error">{error}</p>}
+      {route.page === "queue" ? (
+        <Queue api={api} />
+      ) : route.page === "assessment" ? (
+        <AssessmentPage key={route.id} api={api} id={route.id} canDecide={officer} />
+      ) : route.page === "new" && officer ? (
+        <ApplicationForm onSubmit={async (application) => {
+          const { assessment_id } = await api.assess(application);
+          go({ page: "assessment", id: assessment_id });
+        }} />
+      ) : (
+        <Overview api={api} officer={officer} />
+      )}
+    </Shell>
   );
 }

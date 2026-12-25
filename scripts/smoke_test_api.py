@@ -23,6 +23,7 @@ CASES = [
     ("implausible income", {"AMT_INCOME_TOTAL": 20_000_000}, 200, "model_risk"),
     ("misspelt field", {"AMT_INCOM": 1}, 422, "AMT_INCOM"),
     ("gender sent", {"CODE_GENDER": "F"}, 422, "CODE_GENDER"),
+    ("acquaintance field sent", {"DEF_30_CNT_SOCIAL_CIRCLE": 1}, 422, "DEF_30_CNT_SOCIAL_CIRCLE"),
     ("number sent as text", {"AMT_CREDIT": "5000"}, 422, "AMT_CREDIT"),
 ]
 

@@ -1,7 +1,9 @@
 import pytest
 
-from creditmind.decision.assessment import AssessmentService
+from creditmind.decision.assessment import DEFAULT_MODEL, AssessmentService
+from creditmind.models.default_prediction.schema import SOCIAL_CIRCLE_COLUMNS
 from creditmind.policy.engine import Policy
+from creditmind.scoring.service import ScoringService
 
 LIMITS = {
     "max_instalment_to_income": 0.35, "max_credit_to_income": 8.0,
@@ -19,6 +21,10 @@ class StubScoring:
         if self.error:
             raise ValueError(self.error)
         return {"probability_of_default": self.probability, "calibrated": True, "warnings": []}
+
+
+    def explain(self, application):
+        return {"increases_risk": [], "reduces_risk": []}
 
 
 @pytest.fixture
@@ -61,3 +67,9 @@ def test_too_few_credit_scores_marks_the_model_score_unreliable(application):
     sparse = application | {"EXT_SOURCE_1": None, "EXT_SOURCE_2": None}
     assert any("unreliable" in w for w in assess(sparse)["warnings"])
     assert not any("unreliable" in w for w in assess(application)["warnings"])
+
+
+@pytest.mark.skipif(not (DEFAULT_MODEL / "model.pkl").is_file(), reason="model not trained")
+def test_default_model_asks_for_neither_gender_nor_acquaintances():
+    fields = ScoringService.load_bundle(DEFAULT_MODEL).input_fields()
+    assert not {"CODE_GENDER", *SOCIAL_CIRCLE_COLUMNS} & set(fields)

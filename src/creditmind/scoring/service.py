@@ -6,6 +6,7 @@ import joblib
 import polars as pl
 
 from creditmind.data.transformation.cleaner import apply_cleaning
+from creditmind.explainability.factors import top_factors
 from creditmind.features.engineering import NEW_FEATURES, build_features
 from creditmind.models.calibration.calibrator import Calibrator
 from creditmind.models.default_prediction.schema import FeatureSchema
@@ -60,13 +61,20 @@ class ScoringService:
         fields.update({name: str for name in PIPELINE_TEXT})
         return fields
 
-    def score(self, application: dict) -> dict:
+    def _prepare(self, application: dict):
         fields = self.input_fields()
         row = {name: application.get(name) for name in fields}
         types = {name: pl.Float64 if kind is float else pl.String for name, kind in fields.items()}
         raw = pl.DataFrame([row], schema=types)
         features, _ = build_features(apply_cleaning(raw, self.medians))
-        X = self.schema.transform(features)
+        return row, features, self.schema.transform(features)
+
+    def explain(self, application: dict) -> dict:
+        row, features, X = self._prepare(application)
+        return top_factors(self.model, self.schema, X, features, row)
+
+    def score(self, application: dict) -> dict:
+        row, features, X = self._prepare(application)
         probability = self.model.predict_proba(X)[:, 1]
         if self.calibrator:
             probability = self.calibrator.predict(probability)

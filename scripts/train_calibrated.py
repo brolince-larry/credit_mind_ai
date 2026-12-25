@@ -18,7 +18,7 @@ from creditmind.data.transformation.cleaner import EXTERNAL_SCORES, fit_medians,
 from creditmind.governance.fairness import group_metrics, top_share
 from creditmind.models.calibration.calibrator import Calibrator, choose_method
 from creditmind.models.default_prediction.baseline import TARGET, fit_lgbm
-from creditmind.models.default_prediction.schema import PROTECTED_COLUMNS, FeatureSchema
+from creditmind.models.default_prediction.schema import PROTECTED_COLUMNS, SOCIAL_CIRCLE_COLUMNS, FeatureSchema
 from creditmind.models.default_prediction.splits import four_way_split
 from creditmind.models.evaluation.metrics import evaluate, reliability_table
 
@@ -29,6 +29,8 @@ VARIANTS = {
     "without_gender": (["CODE_GENDER"], False),
     "without_gender_age": (PROTECTED_COLUMNS, False),
     "without_gender_missing_kept": (["CODE_GENDER"], True),
+    "no_gender_no_social": (["CODE_GENDER"] + SOCIAL_CIRCLE_COLUMNS, True),
+    "no_gender_no_age_no_social": (PROTECTED_COLUMNS + SOCIAL_CIRCLE_COLUMNS, True),
 }
 
 

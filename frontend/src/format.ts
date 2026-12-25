@@ -1,0 +1,17 @@
+import type { Factor, Status } from "./api";
+
+export const STATUS_TEXT: Record<Status, string> = {
+  needs_review: "Needs review",
+  no_policy_issues: "No policy issues found",
+};
+
+export const percent = (value: number) => `${(value * 100).toFixed(1)}%`;
+
+export const when = (iso: string) => new Date(iso).toLocaleString();
+
+export function factorValue({ feature, value }: Factor): string {
+  if (value === null) return "not provided";
+  if (typeof value === "string") return value;
+  const number = feature.startsWith("DAYS_") ? Math.abs(value) : value;
+  return number.toLocaleString(undefined, { maximumFractionDigits: 2 });
+}

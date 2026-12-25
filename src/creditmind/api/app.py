@@ -6,18 +6,17 @@ from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, ConfigDict, Field
 
 from creditmind.api.schemas import build_application_model
-from creditmind.decision.assessment import AssessmentService
+from creditmind.decision.assessment import DEFAULT_MODEL, AssessmentService
 from creditmind.storage.postgres import PostgresStore, StorageError
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_MODEL = PROJECT_ROOT / "models" / "candidates" / "without_gender_missing_kept"
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 log = logging.getLogger("creditmind")
 
@@ -93,6 +92,10 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store) -> F
         # saved first: a result that cannot be recorded is not handed out
         assessment_id = audit.save_assessment(user, inputs, result)
         return {"assessment_id": assessment_id} | result
+
+    @app.get("/v1/assessments", dependencies=[Depends(current_user)])
+    def recent_assessments(limit: int = Query(50, ge=1, le=200), audit=Depends(audit_store)):
+        return audit.list_assessments(limit)
 
     @app.get("/v1/assessments/{assessment_id}", dependencies=[Depends(current_user)])
     def read_assessment(assessment_id: UUID, audit=Depends(audit_store)):

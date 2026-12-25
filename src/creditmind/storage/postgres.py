@@ -52,6 +52,17 @@ class PostgresStore:
 
         return self._run(work)
 
+    def list_assessments(self, limit: int = 50) -> list[dict]:
+        """Newest first, without the applicant's inputs."""
+        return self._run(lambda c: c.execute(
+            """SELECT a.id, a.created_at, a.created_by, a.application_id, a.status,
+                      (a.result -> 'model' ->> 'probability_of_default')::float AS probability,
+                      (SELECT d.decision FROM decisions d WHERE d.assessment_id = a.id
+                       ORDER BY d.id DESC LIMIT 1) AS decision
+               FROM assessments a ORDER BY a.created_at DESC LIMIT %s""",
+            (limit,),
+        ).fetchall())
+
     def save_decision(self, assessment_id: UUID, actor: str, decision: str, reason: str) -> dict | None:
         """Returns None if there is no such assessment."""
         return self._run(lambda c: c.execute(

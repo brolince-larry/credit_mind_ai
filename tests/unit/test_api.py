@@ -19,6 +19,9 @@ MINIMAL = {"SK_ID_CURR": 7, "AMT_INCOME_TOTAL": 100_000, "AMT_CREDIT": 200_000, 
 
 
 class StubModel:
+    def predict(self, X, pred_contrib):
+        return np.zeros((len(X), X.shape[1] + 1))
+
     def predict_proba(self, X):
         return np.tile([0.9, 0.1], (len(X), 1))
 
@@ -49,6 +52,10 @@ class MemoryStore:
 
     def get_assessment(self, key):
         return self.records.get(key)
+
+    def list_assessments(self, limit):
+        newest = list(self.records.items())[::-1][:limit]
+        return [{"id": str(key), "status": r["result"]["status"]} for key, r in newest]
 
     def save_decision(self, key, actor, decision, reason):
         if key not in self.records:
@@ -165,3 +172,12 @@ def test_api_key_settings():
     for bad in ["alice", "alice:same,bob:same"]:
         with pytest.raises(ValueError):
             parse_api_keys(bad, None)
+
+
+def test_recent_assessments_newest_first(client):
+    first = post(client, MINIMAL).json()["assessment_id"]
+    second = post(client, MINIMAL).json()["assessment_id"]
+    listed = client.get("/v1/assessments?limit=2", headers=KEY).json()
+    assert [r["id"] for r in listed] == [second, first]
+    assert client.get("/v1/assessments").status_code == 401
+    assert client.get("/v1/assessments?limit=0", headers=KEY).status_code == 422

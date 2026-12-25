@@ -9,11 +9,12 @@ sys.path.insert(0, str(PROJECT_ROOT / "src"))
 import polars as pl
 
 from creditmind.data.ingestion.loader import load_csv
+from creditmind.decision.assessment import DEFAULT_MODEL
 from creditmind.scoring.service import ScoringService
 
 
 def main():
-    service = ScoringService.load_bundle(PROJECT_ROOT / "models" / "candidates" / "without_gender_missing_kept")
+    service = ScoringService.load_bundle(DEFAULT_MODEL)
     applications = load_csv("application_train.csv")
     wanted = int(sys.argv[1]) if len(sys.argv) > 1 else applications["SK_ID_CURR"][0]
     rows = applications.filter(pl.col("SK_ID_CURR") == wanted)

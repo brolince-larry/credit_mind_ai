@@ -60,3 +60,12 @@ def test_database_rejects_an_empty_reason(store, saved):
 def test_unreachable_database():
     with pytest.raises(StorageError):
         PostgresStore("postgresql://nobody@127.0.0.1:1/none").create_tables()
+
+
+def test_recent_list_shows_latest_decision_without_inputs(store, saved):
+    store.save_decision(saved, "alice", "refer", "first")
+    store.save_decision(saved, "alice", "decline", "second")
+    newest = store.list_assessments(1)[0]
+    assert str(newest["id"]) == saved
+    assert newest["decision"] == "decline"
+    assert "inputs" not in newest

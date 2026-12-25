@@ -8,9 +8,8 @@ sys.path.insert(0, str(PROJECT_ROOT / "src"))
 import polars as pl
 
 from creditmind.data.ingestion.loader import load_csv
-from creditmind.decision.assessment import AssessmentService
+from creditmind.decision.assessment import DEFAULT_MODEL as MODEL, AssessmentService
 
-MODEL = PROJECT_ROOT / "models" / "candidates" / "without_gender_missing_kept"
 POLICY = PROJECT_ROOT / "config" / "lending_policy.toml"
 
 

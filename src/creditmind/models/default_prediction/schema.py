@@ -16,6 +16,9 @@ from creditmind.models.default_prediction.baseline import ID_COLUMN, TARGET
 # gender, age, and every column computed from age
 PROTECTED_COLUMNS = ["CODE_GENDER", "DAYS_BIRTH", "AGE_YEARS", "EMPLOYMENT_TO_AGE_RATIO"]
 
+# facts about the applicant's acquaintances, not about the applicant
+SOCIAL_CIRCLE_COLUMNS = [f"{kind}_{days}_CNT_SOCIAL_CIRCLE" for kind in ("OBS", "DEF") for days in (30, 60)]
+
 
 @dataclass(frozen=True)
 class FeatureSchema:

@@ -7,6 +7,8 @@ from creditmind.policy.engine import PASS, Policy, check_model_risk, run_checks
 from creditmind.scoring.service import ScoringService
 
 
+# the one place that says which trained model is in use
+DEFAULT_MODEL = Path(__file__).resolve().parents[3] / "models" / "candidates" / "no_gender_no_social"
 MODEL_FILES = ("model.pkl", "feature_schema.json", "calibrator.json", "cleaning_medians.json")
 
 
@@ -39,9 +41,11 @@ class AssessmentService:
         if self.policy.example:
             warnings.append("Policy limits are examples, not an approved lending policy.")
 
+        explanation = None
         try:
             score = self.scoring.score(application)
             warnings += score.pop("warnings")
+            explanation = self.scoring.explain(application)
         except ValueError as error:
             score = None
             warnings.append(f"No model score: {error}")
@@ -53,6 +57,7 @@ class AssessmentService:
         return {
             "application_id": application.get("SK_ID_CURR"),
             "model": score,
+            "explanation": explanation,
             "model_version": self.model_version,
             "policy_version": self.policy.version,
             "policy_sha256": self.policy_sha256,

@@ -7,11 +7,12 @@ import { createApi, type AssessmentRecord } from "./api";
 import ApplicantRights from "./components/ApplicantRights";
 import ApplicationForm from "./components/ApplicationForm";
 import AssessmentView from "./components/AssessmentView";
+import Monitoring from "./components/Monitoring";
 
 const record: AssessmentRecord = {
   id: "abc", created_at: "2026-01-02T10:00:00Z", created_by: "alice", application_id: 7,
   model_version: "m@1", policy_version: "p-1", decisions: [],
-  reviews: [], review_open: false, consent_reference: "CF-1", consent_withdrawn: false,
+  reviews: [], review_open: false, consent_reference: "CF-1", consent_withdrawn: false, outcomes: [],
   result: {
     status: "needs_review",
     model: { probability_of_default: 0.406, calibrated: true },
@@ -205,6 +206,31 @@ describe("account security", () => {
     await userEvent.click(screen.getByRole("button", { name: "Turn on" }));
     expect(await screen.findByText("aaaaa-bbbbb")).toBeTruthy();
     expect(onChange).toHaveBeenCalledWith({ ...user, two_step: true });
+  });
+});
+
+describe("monitoring", () => {
+  const data = {
+    days: 30,
+    drift: { status: "investigate", records: 400, needed: 300, behaviour: { needs_review_share: 0.3, approved_despite_review: 2 },
+             drift: [{ name: "EXT_SOURCE_3", psi: 6.7, level: "investigate" }] },
+    outcomes: { loans: 2, auc: null, needed_for_auc: { loans: 300, bad: 30 },
+                bands: [{ band: "Under 5%", loans: 2, bad: 1, predicted: 0.03 }] },
+  };
+
+  it("names what drifted and compares predictions with what happened", async () => {
+    reply(200, data);
+    render(<Monitoring api={createApi()} />);
+    expect(await screen.findByText("EXT_SOURCE_3")).toBeTruthy();
+    expect(screen.getAllByText("Investigate")).toHaveLength(2); // overall, and for the field
+    expect(screen.getByText("50.0%")).toBeTruthy();
+    expect(screen.getByText(/Not enough yet/)).toBeTruthy();
+  });
+
+  it("says so when there is nothing to compare with", async () => {
+    reply(200, { ...data, drift: null });
+    render(<Monitoring api={createApi()} />);
+    expect(await screen.findByText(/No reference/)).toBeTruthy();
   });
 });
 

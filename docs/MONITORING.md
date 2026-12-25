@@ -36,7 +36,14 @@ investigating, so a scheduler can raise an alert.
 2. If the applicants really have changed, compare predictions with outcomes before trusting the model.
 3. Retrain only with a recorded reason, then rebuild the reference and update the model card.
 
+## In the dashboard
+
+The **Monitoring** page shows the same drift report for the last 30 days, and compares predictions with
+recorded repayment outcomes. Record an outcome on an approved application's page. **Download decision
+register** gives auditors a CSV of who assessed and decided what, without applicant data.
+
 ## What it cannot tell you
 
-Whether the predictions are still **correct**. That needs repayment outcomes, which the system does not
-collect yet. There is also no scheduler or dashboard page; run the script or schedule it yourself.
+Whether predictions are **correct** for applicants who were refused: they never have an outcome. For
+approved loans, an accuracy figure appears only after 300 outcomes, 30 of them late or defaulted.
+There is no scheduler or alerting; check the page or schedule the script.

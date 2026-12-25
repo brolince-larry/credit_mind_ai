@@ -20,7 +20,7 @@ GRANT UPDATE (failed_attempts, locked_until, password_hash, totp_secret, totp_en
               totp_last_step, recovery_codes) ON users TO {APP_ROLE};
 GRANT SELECT, INSERT, UPDATE, DELETE ON sessions TO {APP_ROLE};
 GRANT INSERT ON auth_events TO {APP_ROLE};
-GRANT SELECT, INSERT ON consent_events, reviews, notices TO {APP_ROLE};
+GRANT SELECT, INSERT ON consent_events, reviews, notices, outcomes TO {APP_ROLE};
 """
 
 
@@ -245,6 +245,9 @@ class PostgresStore:
                 record["review_open"] = c.execute(
                     f"SELECT {OPEN_REVIEW.format(application='%s')} AS open", (application,)
                 ).fetchone()["open"]
+                record["outcomes"] = c.execute(
+                    """SELECT created_at, outcome, recorded_by FROM outcomes
+                       WHERE application_id = %s ORDER BY id""", (application,)).fetchall()
                 record["consent_withdrawn"] = bool(c.execute(
                     """SELECT 1 FROM consent_events
                        WHERE application_id = %s AND reference = %s AND event = 'withdrawn'""",
@@ -371,6 +374,41 @@ class PostgresStore:
 
         return self._run(work)
 
+    def save_outcome(self, assessment_id: UUID, actor: str, outcome: str) -> bool:
+        """False if there is no such assessment."""
+        def work(c):
+            found = c.execute(
+                """SELECT application_id, (SELECT decision FROM decisions d WHERE d.assessment_id = a.id
+                                           ORDER BY d.id DESC LIMIT 1) AS decision
+                   FROM assessments a WHERE id = %s""", (assessment_id,)).fetchone()
+            if not found:
+                return False
+            if found["decision"] != "approve":
+                raise Refused("Only an approved loan has a repayment outcome.")
+            c.execute("""INSERT INTO outcomes (application_id, assessment_id, outcome, recorded_by)
+                         VALUES (%s, %s, %s, %s)""", (found["application_id"], assessment_id, outcome, actor))
+            return True
+
+        return self._run(work)
+
+    def outcome_records(self) -> list[dict]:
+        """The newest outcome of each loan, with the score it was approved on."""
+        return self._run(lambda c: c.execute(
+            """SELECT DISTINCT ON (o.application_id) o.outcome,
+                      (a.result -> 'model' ->> 'probability_of_default')::float AS probability
+               FROM outcomes o JOIN assessments a ON a.id = o.assessment_id
+               ORDER BY o.application_id, o.id DESC""").fetchall())
+
+    def register(self, limit: int = 10_000) -> list[dict]:
+        """One row per decision, without applicant data or free text."""
+        return self._run(lambda c: c.execute(
+            """SELECT a.application_id, a.created_at AS assessed_at, a.created_by AS assessed_by,
+                      a.model_version, a.policy_version, a.status,
+                      (a.result -> 'model' ->> 'probability_of_default')::float AS probability,
+                      d.decision, d.decided_by, d.created_at AS decided_at
+               FROM assessments a LEFT JOIN decisions d ON d.assessment_id = a.id
+               ORDER BY a.created_at DESC, d.id LIMIT %s""", (limit,)).fetchall())
+
     # retention: needs the database owner
 
     def find_older_than(self, days: int) -> list[int]:
@@ -387,12 +425,14 @@ class PostgresStore:
         The append-only guards are lifted only inside this one transaction.
         """
         guarded = {"assessments": "assessments_append_only", "decisions": "decisions_append_only",
-                   "reviews": "reviews_append_only", "notices": "notices_append_only"}
+                   "reviews": "reviews_append_only", "notices": "notices_append_only",
+                   "outcomes": "outcomes_append_only"}
         ids = "(SELECT id FROM assessments WHERE application_id = %s)"
 
         def work(c):
             for table, trigger in guarded.items():
                 c.execute(f"ALTER TABLE {table} DISABLE TRIGGER {trigger}")
+            c.execute("DELETE FROM outcomes WHERE application_id = %s", (application_id,))
             changed = c.execute(
                 """UPDATE assessments SET inputs = '{}'::jsonb,
                        result = (result - 'explanation') || jsonb_build_object('checks', '[]'::jsonb,

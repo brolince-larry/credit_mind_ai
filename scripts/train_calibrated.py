@@ -18,6 +18,7 @@ from creditmind.data.transformation.cleaner import EXTERNAL_SCORES, fit_medians,
 from creditmind.governance.fairness import group_metrics, top_share
 from creditmind.models.calibration.calibrator import Calibrator, choose_method
 from creditmind.models.default_prediction.baseline import TARGET, fit_lgbm
+from creditmind.models.default_prediction.monotonic import constraints_for
 from creditmind.models.default_prediction.schema import PROTECTED_COLUMNS, SOCIAL_CIRCLE_COLUMNS, FeatureSchema
 from creditmind.models.default_prediction.splits import four_way_split
 from creditmind.models.evaluation.metrics import evaluate, reliability_table
@@ -31,6 +32,7 @@ VARIANTS = {
     "without_gender_missing_kept": (["CODE_GENDER"], True),
     "no_gender_no_social": (["CODE_GENDER"] + SOCIAL_CIRCLE_COLUMNS, True),
     "no_gender_no_age_no_social": (PROTECTED_COLUMNS + SOCIAL_CIRCLE_COLUMNS, True),
+    "no_gender_no_social_monotonic": (["CODE_GENDER"] + SOCIAL_CIRCLE_COLUMNS, True),
 }
 
 
@@ -62,7 +64,8 @@ def main():
         schema = FeatureSchema.fit(data.drop(excluded))
         X = schema.transform(data)
         model = fit_lgbm(X.iloc[parts["train"]], y[parts["train"]],
-                         X.iloc[parts["stop"]], y[parts["stop"]])
+                         X.iloc[parts["stop"]], y[parts["stop"]],
+                         monotone_constraints=constraints_for(schema) if variant.endswith("_monotonic") else None)
 
         cal = parts["calibration"]
         cal_raw = model.predict_proba(X.iloc[cal])[:, 1]

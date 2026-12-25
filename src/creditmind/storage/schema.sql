@@ -116,3 +116,17 @@ CREATE OR REPLACE TRIGGER notices_append_only
 CREATE OR REPLACE TRIGGER erasures_append_only
     BEFORE UPDATE OR DELETE OR TRUNCATE ON erasures
     FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();
+
+-- What happened to loans that were approved. The newest row per application counts.
+CREATE TABLE IF NOT EXISTS outcomes (
+    id             bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    created_at     timestamptz NOT NULL DEFAULT now(),
+    application_id bigint      NOT NULL,
+    assessment_id  uuid        NOT NULL REFERENCES assessments (id),
+    outcome        text        NOT NULL CHECK (outcome IN ('repaid', 'late', 'defaulted')),
+    recorded_by    text        NOT NULL
+);
+
+CREATE OR REPLACE TRIGGER outcomes_append_only
+    BEFORE UPDATE OR DELETE OR TRUNCATE ON outcomes
+    FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();

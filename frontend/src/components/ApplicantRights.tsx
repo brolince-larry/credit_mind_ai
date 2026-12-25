@@ -1,6 +1,8 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import type { Api, AssessmentRecord, Notice } from "../api";
+import type { Api, AssessmentRecord, Notice, Repayment } from "../api";
 import { when } from "../format";
+
+const OUTCOME_TEXT: Record<Repayment, string> = { repaid: "Repaid", late: "Paid late", defaulted: "Defaulted" };
 
 function TextAction({ label, button, hint, send }: {
   label: string;
@@ -74,6 +76,16 @@ export default function ApplicantRights({ api, record, canAct, onChange }: Props
   const [error, setError] = useState("");
   const decided = record.decisions.length > 0;
 
+  async function outcome(value: Repayment) {
+    setError("");
+    try {
+      await api.recordOutcome(record.id, value);
+      await onChange();
+    } catch (problem) {
+      setError((problem as Error).message);
+    }
+  }
+
   async function withdraw() {
     if (!record.consent_reference || !window.confirm("Record that the applicant withdrew consent? This cannot be undone.")) return;
     try {
@@ -114,6 +126,21 @@ export default function ApplicantRights({ api, record, canAct, onChange }: Props
             />
           </details>
         </>
+      )}
+      {record.decisions.at(-1)?.decision === "approve" && (
+        <div className="outcome">
+          <p>
+            <strong>Repayment:</strong>{" "}
+            {record.outcomes.length ? OUTCOME_TEXT[record.outcomes.at(-1)!.outcome] : "not yet known"}
+          </p>
+          {canAct && (
+            <p>
+              {(["repaid", "late", "defaulted"] as const).map((value) => (
+                <button key={value} type="button" onClick={() => outcome(value)}>Record {OUTCOME_TEXT[value].toLowerCase()}</button>
+              ))}
+            </p>
+          )}
+        </div>
       )}
       {notice && (
         <>

@@ -97,6 +97,8 @@ tr:last-child td { border-bottom: 0; }
 .codes { columns: 2; font-family: ui-monospace, monospace; padding-left: 20px; }
 .success { border-left: 4px solid var(--accent); padding-left: 8px; }
 
+.outcome button { margin-bottom: 8px; }
+
 /* applicant notice */
 .notice { max-width: 640px; background: #fff; color: #111; border: 1px solid var(--line); border-radius: 6px; padding: 32px; }
 .notice h2 { font-size: 18px; }

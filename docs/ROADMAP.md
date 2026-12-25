@@ -50,8 +50,7 @@ data, so scores cannot be compared with ours.
 - Data retention and erasure
 
 ### 2. A model that can be defended
-- Monotonic constraints
-- Scorecard challenger, and confidence intervals on performance
+- ~~Monotonic constraints, scorecard challenger, confidence intervals~~ measured; see the [model card](MODEL_CARD.md)
 - Use the bureau and repayment history files already downloaded
 - A written approval step before any model becomes the default
 
@@ -63,12 +62,12 @@ data, so scores cannot be compared with ours.
 - More than one API process, with shared rate limits
 
 ### 4. Learning from results
-- Record repayment outcomes. Without them nobody can say whether predictions are correct
+- ~~Record repayment outcomes~~ built; accuracy is reported once 300 loans have one
 - Run a challenger alongside the live model before switching
 - Choose the review limit from real loss and profit figures
 
 ### 5. Product
-- User administration and monitoring pages
+- ~~Monitoring page~~ built. User administration pages
 - Existing debts in the affordability checks; credit bureau connection
 - AI analyst assistant, last, because it adds a new kind of risk to govern
 

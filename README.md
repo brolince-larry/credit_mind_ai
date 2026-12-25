@@ -12,12 +12,13 @@ loan officer's decision. **It never approves or rejects anyone.**
 
 ## What it does
 
-- Scores an application with a calibrated LightGBM model (test AUC 0.753)
+- Scores an application with a calibrated LightGBM model (test AUC 0.753), constrained so that more income never raises risk
 - Lists the factors that raised and lowered that applicant's risk
 - Runs policy checks from [config/lending_policy.toml](config/lending_policy.toml)
 - Signs users in with named accounts and two roles (officer, auditor)
 - Records consent, issues applicant notices and routes review requests to another officer ([applicant rights](docs/APPLICANT_RIGHTS.md))
 - Keeps an append-only audit trail of assessments and decisions in PostgreSQL
+- Records repayment outcomes, exports a decision register, and shows a monitoring page
 - Reports drift in incoming applications ([monitoring](docs/MONITORING.md))
 
 ## Requirements
@@ -37,6 +38,7 @@ python scripts/build_clean_dataset.py
 python scripts/build_features.py
 python scripts/train_calibrated.py            # trains and saves the models
 python scripts/build_monitoring_reference.py
+python scripts/evaluate_challengers.py         # optional: compare with other models
 ```
 
 ## Run

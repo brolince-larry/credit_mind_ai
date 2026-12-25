@@ -53,7 +53,7 @@ class MemoryStore:
         key = uuid4()
         self.records[key] = {"created_by": actor, "application_id": inputs["SK_ID_CURR"], "inputs": inputs,
                              "result": result, "decisions": [], "consent_reference": consent_reference,
-                             "review_open": False}
+                             "review_open": False, "outcomes": []}
         return str(key)
 
     def get_assessment(self, key):
@@ -74,6 +74,26 @@ class MemoryStore:
             raise Refused("There is no decision to review yet.")
         record["review_open"] = True
         return True
+
+    def save_outcome(self, key, actor, outcome):
+        record = self.records.get(key)
+        if record is None:
+            return False
+        if not record["decisions"] or record["decisions"][-1]["decision"] != "approve":
+            raise Refused("Only an approved loan has a repayment outcome.")
+        record["outcomes"].append(outcome)
+        return True
+
+    def outcome_records(self):
+        return [{"outcome": r["outcomes"][-1], "probability": r["result"]["model"]["probability_of_default"]}
+                for r in self.records.values() if r["outcomes"]]
+
+    def monitoring_records(self, version, days):
+        return [{"inputs": r["inputs"], "result": r["result"], "decision": None} for r in self.records.values()]
+
+    def register(self):
+        return [{"application_id": r["application_id"], "assessed_by": r["created_by"], "status": "=1+1"}
+                for r in self.records.values()]
 
     def save_notice(self, key, actor, content):
         self.notices.append((actor, content))

@@ -1,6 +1,8 @@
 """HTTP layer. All lending logic lives in AssessmentService."""
 import base64
+import csv
 import io
+import json
 import logging
 import os
 import secrets
@@ -19,8 +21,9 @@ from creditmind.api.limits import RateLimiter
 from creditmind.api.schemas import build_application_model
 from creditmind.auth.service import OFFICER, SESSION_HOURS, AuthService, CodeRequired, User
 from creditmind.auth.totp import setup_uri
-from creditmind.decision.assessment import DEFAULT_MODEL, AssessmentService
+from creditmind.decision.assessment import DEFAULT_MODEL, AssessmentService, model_version
 from creditmind.decision.notice import build_notice, load_settings
+from creditmind.monitoring import drift, outcomes
 from creditmind.storage.postgres import PostgresStore, Refused, StorageError
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -67,6 +70,36 @@ class Code(BaseModel):
     code: str = Field(min_length=6, max_length=10)
 
 
+class Outcome(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    outcome: Literal["repaid", "late", "defaulted"]
+
+
+def as_csv(rows: list[dict], columns: list[str]) -> str:
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(columns)
+    for row in rows:
+        cells = ["" if row.get(name) is None else str(row[name]) for name in columns]
+        # a spreadsheet would run a cell that starts like a formula
+        writer.writerow(["'" + cell if cell.startswith(("=", "+", "-", "@")) else cell for cell in cells])
+    return buffer.getvalue()
+
+
+def load_reference(bundle: Path) -> dict | None:
+    """The monitoring reference, if one was built for exactly this model."""
+    path = Path(bundle) / "monitoring_reference.json"
+    if not path.is_file():
+        return None
+    reference = json.loads(path.read_text(encoding="utf-8"))
+    return reference if reference["model_version"] == model_version(bundle) else None
+
+
+REGISTER_COLUMNS = ["application_id", "assessed_at", "assessed_by", "model_version", "policy_version",
+                    "status", "probability", "decision", "decided_by", "decided_at"]
+
+
 def qr_image(text: str) -> str:
     buffer = io.BytesIO()
     # black on white in every theme, so phones can read it
@@ -109,7 +142,8 @@ def parse_api_keys(users: str | None, single: str | None) -> dict[str, str]:
 
 
 def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth: AuthService | None = None,
-               cookie_secure: bool = True, docs: bool = True, notice_settings: dict | None = None) -> FastAPI:
+               cookie_secure: bool = True, docs: bool = True, notice_settings: dict | None = None,
+               reference: dict | None = None) -> FastAPI:
     app = FastAPI(title="CreditMind AI", version="0.3.0", docs_url="/docs" if docs else None,
                   redoc_url=None, openapi_url="/openapi.json" if docs else None)
     # per client address: password checks are expensive and are what gets attacked
@@ -334,6 +368,26 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
         audit.save_notice(assessment_id, user.name, notice)  # kept exactly as issued
         return notice
 
+    @app.post("/v1/assessments/{assessment_id}/outcome", status_code=201)
+    def record_outcome(assessment_id: UUID, body: Outcome, user: User = Depends(officer),
+                       audit=Depends(audit_store)):
+        if not audit.save_outcome(assessment_id, user.name, body.outcome):
+            raise HTTPException(404, "No such assessment.")
+        return {"recorded": body.outcome}
+
+    @app.get("/v1/monitoring", dependencies=[Depends(current_user)])
+    def monitoring(days: int = Query(30, ge=1, le=365), audit=Depends(audit_store)):
+        report = None
+        if reference:
+            records = audit.monitoring_records(reference["model_version"], days)
+            report = drift.report(reference, records) | {"needed": drift.MIN_RECORDS}
+        return {"days": days, "drift": report, "outcomes": outcomes.summarise(audit.outcome_records())}
+
+    @app.get("/v1/register.csv", dependencies=[Depends(current_user)])
+    def decision_register(audit=Depends(audit_store)):
+        return Response(as_csv(audit.register(), REGISTER_COLUMNS), media_type="text/csv",
+                        headers={"Content-Disposition": 'attachment; filename="decision-register.csv"'})
+
     return app
 
 
@@ -350,4 +404,5 @@ def create_default_app() -> FastAPI:
         cookie_secure=os.environ.get("CREDITMIND_COOKIE_SECURE", "true").lower() != "false",
         docs=os.environ.get("CREDITMIND_DOCS", "on").lower() != "off",
         notice_settings=load_settings(os.environ.get("CREDITMIND_NOTICE", PROJECT_ROOT / "config" / "notice.toml")),
+        reference=load_reference(Path(bundle)),
     )

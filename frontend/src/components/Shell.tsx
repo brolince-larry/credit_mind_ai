@@ -21,6 +21,7 @@ export default function Shell({ user, route, onSignOut, children }: Props) {
           {link({ page: "overview" }, "Overview")}
           {link({ page: "queue" }, "Work queue")}
           {user.role === "officer" && link({ page: "new" }, "New assessment")}
+          {link({ page: "monitoring" }, "Monitoring")}
           {link({ page: "account" }, "Account security")}
         </nav>
         <div className="account">

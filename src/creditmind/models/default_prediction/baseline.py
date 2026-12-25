@@ -42,7 +42,7 @@ def prepare_xy(df):
 
     return X, y
 
-def fit_lgbm(X_train, y_train, X_stop, y_stop, random_state=42):
+def fit_lgbm(X_train, y_train, X_stop, y_stop, random_state=42, monotone_constraints=None):
     """One set of hyperparameters shared by every training script."""
     model = lgb.LGBMClassifier(
         objective="binary",
@@ -56,6 +56,8 @@ def fit_lgbm(X_train, y_train, X_stop, y_stop, random_state=42):
         n_jobs=2,
         verbosity=-1
     )
+    if monotone_constraints is not None:
+        model.set_params(monotone_constraints=monotone_constraints, monotone_constraints_method="intermediate")
 
     model.fit(
         X_train,

@@ -43,6 +43,26 @@ export interface AssessmentRecord {
   review_open: boolean;
   consent_reference: string | null;
   consent_withdrawn: boolean;
+  outcomes: { created_at: string; outcome: Repayment; recorded_by: string }[];
+}
+
+export type Repayment = "repaid" | "late" | "defaulted";
+
+export interface MonitoringData {
+  days: number;
+  drift: {
+    status: "stable" | "watch" | "investigate" | "not_enough_data";
+    records: number;
+    needed: number;
+    drift: { name: string; psi: number; level: "stable" | "watch" | "investigate" }[];
+    behaviour: { needs_review_share?: number; approved_despite_review?: number };
+  } | null;
+  outcomes: {
+    loans: number;
+    auc: number | null;
+    needed_for_auc: { loans: number; bad: number };
+    bands: { band: string; loans: number; bad: number; predicted: number | null }[];
+  };
 }
 
 export interface ReviewRequest {
@@ -160,6 +180,8 @@ export function createApi(onSignedOut: () => void = () => {}) {
       if (applicationId) query.set("application_id", applicationId);
       return request<Summary[]>(`/v1/assessments?${query}`);
     },
+    monitoring: () => request<MonitoringData>("/v1/monitoring"),
+    recordOutcome: (id: string, outcome: Repayment) => request<void>(`${record(id)}/outcome`, "POST", { outcome }),
     requestReview: (id: string, statement: string) => request<void>(`${record(id)}/reviews`, "POST", { statement }),
     issueNotice: (id: string, explanation: string) => request<Notice>(`${record(id)}/notice`, "POST", { explanation }),
     withdrawConsent: (application_id: number, reference: string) =>

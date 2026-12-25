@@ -8,7 +8,7 @@ from creditmind.scoring.service import ScoringService
 
 
 # the one place that says which trained model is in use
-DEFAULT_MODEL = Path(__file__).resolve().parents[3] / "models" / "candidates" / "no_gender_no_social"
+DEFAULT_MODEL = Path(__file__).resolve().parents[3] / "models" / "candidates" / "no_gender_no_social_monotonic"
 MODEL_FILES = ("model.pkl", "feature_schema.json", "calibrator.json", "cleaning_medians.json")
 
 

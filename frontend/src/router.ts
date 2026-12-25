@@ -6,13 +6,14 @@ export type Route =
   | { page: "queue"; view?: "review" }
   | { page: "new" }
   | { page: "account" }
+  | { page: "monitoring" }
   | { page: "assessment"; id: string };
 
 export function parse(hash: string): Route {
   const [page, id] = hash.replace(/^#\/?/, "").split("/");
   if (page === "queue" && id === "review") return { page, view: "review" };
   if (page === "assessment" && id) return { page, id: decodeURIComponent(id) };
-  return page === "queue" || page === "new" || page === "account" ? { page } : { page: "overview" };
+  return page === "queue" || page === "new" || page === "account" || page === "monitoring" ? { page } : { page: "overview" };
 }
 
 export const href = (route: Route) =>

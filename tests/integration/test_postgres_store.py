@@ -244,3 +244,20 @@ def test_retention_finds_only_old_unerased_applications(store):
     assert application in store.find_older_than(0)
     store.erase_application(application, "test")
     assert application not in store.find_older_than(0)
+
+
+def test_outcomes_register_and_erasure(store):
+    application = new_application()
+    saved = store.save_assessment("alice", {"SK_ID_CURR": application},
+                                  RESULT | {"model": {"probability_of_default": 0.07}}, "CF-1")
+    with pytest.raises(Refused, match="approved loan"):
+        store.save_outcome(saved, "alice", "repaid")
+    store.save_decision(saved, "alice", "approve", "private")
+    assert store.save_outcome(saved, "alice", "late")
+    assert store.save_outcome(saved, "alice", "repaid")  # a correction: the newest counts
+    assert [o["outcome"] for o in store.get_assessment(saved)["outcomes"]] == ["late", "repaid"]
+    assert {"outcome": "repaid", "probability": 0.07} in store.outcome_records()
+    [row] = [r for r in store.register() if r["application_id"] == application]
+    assert row["decision"] == "approve" and "reason" not in row and "inputs" not in row
+    store.erase_application(application, "test")
+    assert store.get_assessment(saved)["outcomes"] == []

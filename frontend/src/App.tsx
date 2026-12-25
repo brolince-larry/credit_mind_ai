@@ -3,6 +3,7 @@ import { createApi, type User } from "./api";
 import AccountPage from "./components/AccountPage";
 import ApplicationForm from "./components/ApplicationForm";
 import AssessmentPage from "./components/AssessmentPage";
+import Monitoring from "./components/Monitoring";
 import Overview from "./components/Overview";
 import Queue from "./components/Queue";
 import Shell from "./components/Shell";
@@ -45,6 +46,8 @@ export default function App() {
       {error && <p role="alert" className="error">{error}</p>}
       {route.page === "account" ? (
         <AccountPage api={api} user={user} onChange={setUser} />
+      ) : route.page === "monitoring" ? (
+        <Monitoring api={api} />
       ) : route.page === "queue" ? (
         <Queue key={route.view ?? "awaiting"} api={api} initial={route.view ?? "awaiting"} />
       ) : route.page === "assessment" ? (

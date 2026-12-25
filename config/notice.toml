@@ -1,0 +1,6 @@
+# EXAMPLE VALUES ONLY. Have the wording checked by a lawyer, then set example = false.
+lender = "Example Lender Ltd"
+contact = "credit.reviews@example.com"
+# how long an applicant has to ask for a review
+review_days = 30
+example = true

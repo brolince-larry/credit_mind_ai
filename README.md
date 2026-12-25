@@ -16,6 +16,7 @@ loan officer's decision. **It never approves or rejects anyone.**
 - Lists the factors that raised and lowered that applicant's risk
 - Runs policy checks from [config/lending_policy.toml](config/lending_policy.toml)
 - Signs users in with named accounts and two roles (officer, auditor)
+- Records consent, issues applicant notices and routes review requests to another officer ([applicant rights](docs/APPLICANT_RIGHTS.md))
 - Keeps an append-only audit trail of assessments and decisions in PostgreSQL
 - Reports drift in incoming applications ([monitoring](docs/MONITORING.md))
 
@@ -83,6 +84,7 @@ With the API running, set `CREDITMIND_USER` and `CREDITMIND_PASSWORD`, then run
 | `CREDITMIND_DATABASE_URL` | Audit database; without it, assessments are refused |
 | `CREDITMIND_MODEL_DIR` | Use a different trained model |
 | `CREDITMIND_POLICY` | Use a different policy file |
+| `CREDITMIND_NOTICE` | Use different notice settings |
 
 ## Documentation
 

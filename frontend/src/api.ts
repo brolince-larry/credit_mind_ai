@@ -39,6 +39,28 @@ export interface AssessmentRecord {
   policy_version: string;
   result: Result;
   decisions: Decision[];
+  reviews: ReviewRequest[];
+  review_open: boolean;
+  consent_reference: string | null;
+  consent_withdrawn: boolean;
+}
+
+export interface ReviewRequest {
+  created_at: string;
+  recorded_by: string;
+  statement: string;
+}
+
+export interface Notice {
+  lender: string;
+  contact: string;
+  review_days: number;
+  example: boolean;
+  application_id: number;
+  consent_reference: string | null;
+  outcome: string;
+  explanation: string;
+  flagged: string[];
 }
 
 export interface Summary {
@@ -67,6 +89,7 @@ export interface OverviewData {
   days: number;
   awaiting: number;
   awaiting_review: number;
+  open_reviews: number;
   assessed: number;
   needs_review: number;
   approve: number;
@@ -81,6 +104,7 @@ export interface OverviewData {
 
 export interface ListQuery {
   awaiting: boolean;
+  review?: boolean;
   applicationId: string;
   limit: number;
 }
@@ -130,11 +154,16 @@ export function createApi(onSignedOut: () => void = () => {}) {
     assess: (application: Application) => request<{ assessment_id: string }>("/v1/assessments", "POST", application),
     read: (id: string) => request<AssessmentRecord>(record(id)),
     overview: () => request<OverviewData>("/v1/overview"),
-    list: ({ awaiting, applicationId, limit }: ListQuery) => {
+    list: ({ awaiting, review, applicationId, limit }: ListQuery) => {
       const query = new URLSearchParams({ limit: String(limit), awaiting: String(awaiting) });
+      if (review) query.set("review", "true");
       if (applicationId) query.set("application_id", applicationId);
       return request<Summary[]>(`/v1/assessments?${query}`);
     },
+    requestReview: (id: string, statement: string) => request<void>(`${record(id)}/reviews`, "POST", { statement }),
+    issueNotice: (id: string, explanation: string) => request<Notice>(`${record(id)}/notice`, "POST", { explanation }),
+    withdrawConsent: (application_id: number, reference: string) =>
+      request<void>("/v1/consents/withdraw", "POST", { application_id, reference }),
     decide: (id: string, decision: Choice, reason: string) =>
       request<Decision>(`${record(id)}/decisions`, "POST", { decision, reason }),
   };

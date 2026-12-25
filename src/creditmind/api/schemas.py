@@ -5,7 +5,12 @@ REQUIRED = ("AMT_INCOME_TOTAL", "AMT_CREDIT", "DAYS_BIRTH")
 
 
 def build_application_model(fields: dict[str, type]) -> type[BaseModel]:
-    definitions = {"SK_ID_CURR": (int, Field(description="Application ID"))}
+    definitions = {
+        "SK_ID_CURR": (int, Field(description="Application ID")),
+        # not a model input: proof the applicant agreed to this use of their data
+        "consent_reference": (str, Field(min_length=1, max_length=100, pattern=r"\S",
+                                         description="Reference of the signed consent form")),
+    }
     for name, kind in fields.items():
         limits = {}
         if name.startswith(("AMT_", "CNT_")):

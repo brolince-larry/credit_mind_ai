@@ -1,6 +1,7 @@
 import type { Api } from "../api";
 import { href } from "../router";
 import { useLoad } from "../useLoad";
+import ApplicantRights from "./ApplicantRights";
 import AssessmentView from "./AssessmentView";
 
 export default function AssessmentPage({ api, id, canDecide }: { api: Api; id: string; canDecide: boolean }) {
@@ -11,10 +12,13 @@ export default function AssessmentPage({ api, id, canDecide }: { api: Api; id: s
       <p className="crumb"><a href={href({ page: "queue" })}>← Work queue</a></p>
       {error && <p role="alert" className="error">{error}</p>}
       {!record ? !error && <p role="status" className="hint">Loading…</p> : (
-        <AssessmentView record={record} onDecide={canDecide ? async (choice, reason) => {
-          await api.decide(id, choice, reason);
-          await reload();
-        } : undefined} />
+        <>
+          <AssessmentView record={record} onDecide={canDecide ? async (choice, reason) => {
+            await api.decide(id, choice, reason);
+            await reload();
+          } : undefined} />
+          <ApplicantRights api={api} record={record} canAct={canDecide} onChange={reload} />
+        </>
       )}
     </>
   );

@@ -6,6 +6,7 @@ export default function ApplicationForm({ onSubmit }: { onSubmit: (a: Applicatio
   const [loaded, setLoaded] = useState<Application>({});
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
+  const [consent, setConsent] = useState("");
   const [busy, setBusy] = useState(false);
   const filled = Object.values(loaded).filter((v) => v !== null).length;
 
@@ -29,7 +30,9 @@ export default function ApplicationForm({ onSubmit }: { onSubmit: (a: Applicatio
     setError("");
     setBusy(true);
     try {
-      await onSubmit(buildApplication(loaded, edits));
+      const application = buildApplication(loaded, edits);
+      if (!consent.trim()) throw new Error("Enter the reference of the applicant's signed consent form.");
+      await onSubmit({ ...application, consent_reference: consent.trim() });
     } catch (problem) {
       setError((problem as Error).message);
     } finally {
@@ -68,10 +71,21 @@ export default function ApplicationForm({ onSubmit }: { onSubmit: (a: Applicatio
           </div>
         </fieldset>
       ))}
+      <fieldset className="card">
+        <legend>Consent</legend>
+        <label>
+          Signed consent form reference *
+          <input value={consent} maxLength={100} onChange={(e) => setConsent(e.target.value)} />
+        </label>
+        <p className="hint">
+          Confirm the applicant signed a separate consent for using their data in this assessment, and was told
+          that an automated tool helps a person decide.
+        </p>
+      </fieldset>
       <p className="hint">* required</p>
       {error && <p role="alert" className="error">{error}</p>}
       <button type="submit" className="primary" disabled={busy}>{busy ? "Assessing…" : "Assess application"}</button>
-      <button type="button" onClick={() => { setLoaded({}); setEdits({}); setError(""); }}>Clear</button>
+      <button type="button" onClick={() => { setLoaded({}); setEdits({}); setConsent(""); setError(""); }}>Clear</button>
     </form>
   );
 }

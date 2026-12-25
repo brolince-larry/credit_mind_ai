@@ -20,11 +20,24 @@ GRANT UPDATE (failed_attempts, locked_until, password_hash, totp_secret, totp_en
               totp_last_step, recovery_codes) ON users TO {APP_ROLE};
 GRANT SELECT, INSERT, UPDATE, DELETE ON sessions TO {APP_ROLE};
 GRANT INSERT ON auth_events TO {APP_ROLE};
+GRANT SELECT, INSERT ON consent_events, reviews, notices TO {APP_ROLE};
 """
 
 
 class StorageError(Exception):
     """The database could not be reached or refused the operation."""
+
+
+class Refused(Exception):
+    """A rule, not a fault, stopped the operation."""
+
+
+# someone asked for a review of this application and nobody has decided since
+OPEN_REVIEW = """EXISTS (
+    SELECT 1 FROM reviews r JOIN assessments ra ON ra.id = r.assessment_id
+    WHERE ra.application_id = {application} AND NOT EXISTS (
+        SELECT 1 FROM decisions d JOIN assessments da ON da.id = d.assessment_id
+        WHERE da.application_id = ra.application_id AND d.created_at > r.created_at))"""
 
 
 class PostgresStore:
@@ -183,38 +196,100 @@ class PostgresStore:
                FROM users ORDER BY username"""
         ).fetchall())
 
-    def save_assessment(self, actor: str, inputs: dict, result: dict) -> str:
-        row = self._run(lambda c: c.execute(
-            """INSERT INTO assessments (created_by, application_id, model_version,
-                   policy_version, policy_sha256, status, inputs, result)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
-            (actor, inputs["SK_ID_CURR"], result["model_version"], result["policy_version"],
-             result["policy_sha256"], result["status"], Jsonb(inputs), Jsonb(result)),
-        ).fetchone())
-        return str(row["id"])
+    def save_assessment(self, actor: str, inputs: dict, result: dict,
+                        consent_reference: str | None = None) -> str:
+        application = inputs["SK_ID_CURR"]
+
+        def work(c):
+            if consent_reference:
+                events = [row["event"] for row in c.execute(
+                    "SELECT event FROM consent_events WHERE application_id = %s AND reference = %s",
+                    (application, consent_reference))]
+                if "withdrawn" in events:
+                    raise Refused("Consent under that reference was withdrawn. Record a new consent form.")
+                if not events:
+                    c.execute("""INSERT INTO consent_events (application_id, reference, event, recorded_by)
+                                 VALUES (%s, %s, 'given', %s)""", (application, consent_reference, actor))
+            return str(c.execute(
+                """INSERT INTO assessments (created_by, application_id, model_version, policy_version,
+                       policy_sha256, status, inputs, result, consent_reference)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                (actor, application, result["model_version"], result["policy_version"],
+                 result["policy_sha256"], result["status"], Jsonb(inputs), Jsonb(result), consent_reference),
+            ).fetchone()["id"])
+
+        return self._run(work)
+
+    def withdraw_consent(self, application_id: int, reference: str, actor: str) -> bool:
+        """False if no such consent was ever given."""
+        return bool(self._run(lambda c: c.execute(
+            """INSERT INTO consent_events (application_id, reference, event, recorded_by)
+               SELECT application_id, reference, 'withdrawn', %s FROM consent_events
+               WHERE application_id = %s AND reference = %s AND event = 'given' LIMIT 1
+               RETURNING 1""",
+            (actor, application_id, reference)).fetchone()))
 
     def get_assessment(self, assessment_id: UUID) -> dict | None:
         def work(c):
             record = c.execute("SELECT * FROM assessments WHERE id = %s", (assessment_id,)).fetchone()
             if record:
+                application = record["application_id"]
                 record["decisions"] = c.execute(
                     """SELECT created_at, decided_by, decision, reason
                        FROM decisions WHERE assessment_id = %s ORDER BY id""",
-                    (assessment_id,),
-                ).fetchall()
+                    (assessment_id,)).fetchall()
+                record["reviews"] = c.execute(
+                    """SELECT r.created_at, r.recorded_by, r.statement
+                       FROM reviews r JOIN assessments a ON a.id = r.assessment_id
+                       WHERE a.application_id = %s ORDER BY r.id""", (application,)).fetchall()
+                record["review_open"] = c.execute(
+                    f"SELECT {OPEN_REVIEW.format(application='%s')} AS open", (application,)
+                ).fetchone()["open"]
+                record["consent_withdrawn"] = bool(c.execute(
+                    """SELECT 1 FROM consent_events
+                       WHERE application_id = %s AND reference = %s AND event = 'withdrawn'""",
+                    (application, record["consent_reference"])).fetchone())
             return record
 
         return self._run(work)
 
+    def request_review(self, assessment_id: UUID, actor: str, statement: str) -> bool:
+        """False if there is no such assessment."""
+        def work(c):
+            found = c.execute("SELECT application_id FROM assessments WHERE id = %s",
+                              (assessment_id,)).fetchone()
+            if not found:
+                return False
+            state = c.execute(
+                f"""SELECT {OPEN_REVIEW.format(application='%(application)s')} AS open,
+                       EXISTS (SELECT 1 FROM decisions WHERE assessment_id = %(id)s) AS decided""",
+                {"application": found["application_id"], "id": assessment_id}).fetchone()
+            if not state["decided"]:
+                raise Refused("There is no decision to review yet.")
+            if state["open"]:
+                raise Refused("A review of this application is already open.")
+            c.execute("INSERT INTO reviews (assessment_id, recorded_by, statement) VALUES (%s, %s, %s)",
+                      (assessment_id, actor, statement))
+            return True
+
+        return self._run(work)
+
+    def save_notice(self, assessment_id: UUID, actor: str, content: dict) -> None:
+        self._run(lambda c: c.execute(
+            "INSERT INTO notices (assessment_id, issued_by, content) VALUES (%s, %s, %s)",
+            (assessment_id, actor, Jsonb(content))))
+
     def list_assessments(self, limit: int = 50, awaiting: bool = False,
-                         application_id: int | None = None) -> list[dict]:
+                         application_id: int | None = None, review: bool = False) -> list[dict]:
         """Newest first, without the applicant's inputs.
 
         awaiting: only applications whose latest assessment has no decision yet.
         """
-        latest_only = "DISTINCT ON (a.application_id)" if awaiting else ""
-        inner_order = "ORDER BY a.application_id, a.created_at DESC" if awaiting else ""
-        keep = "WHERE decision IS NULL" if awaiting else ""
+        latest = awaiting or review
+        latest_only = "DISTINCT ON (a.application_id)" if latest else ""
+        inner_order = "ORDER BY a.application_id, a.created_at DESC" if latest else ""
+        keep = ("WHERE " + OPEN_REVIEW.format(application="listed.application_id") if review
+                else "WHERE decision IS NULL" if awaiting else "")
         return self._run(lambda c: c.execute(
             f"""SELECT * FROM (
                    SELECT {latest_only} a.id, a.created_at, a.created_by, a.application_id, a.status,
@@ -239,6 +314,11 @@ class PostgresStore:
                    FROM assessments a ORDER BY a.application_id, a.created_at DESC),
                recent AS (SELECT * FROM latest WHERE created_at >= now() - make_interval(days => %s))
                SELECT
+                   (SELECT count(DISTINCT a.application_id) FROM assessments a WHERE EXISTS (
+                        SELECT 1 FROM reviews r WHERE r.assessment_id = a.id AND NOT EXISTS (
+                            SELECT 1 FROM decisions d JOIN assessments da ON da.id = d.assessment_id
+                            WHERE da.application_id = a.application_id AND d.created_at > r.created_at))
+                   ) AS open_reviews,
                    (SELECT count(*) FROM latest WHERE decision IS NULL) AS awaiting,
                    (SELECT count(*) FROM latest WHERE decision IS NULL AND status = 'needs_review')
                        AS awaiting_review,
@@ -263,16 +343,69 @@ class PostgresStore:
                       (SELECT d.decision FROM decisions d WHERE d.assessment_id = a.id
                        ORDER BY d.id DESC LIMIT 1) AS decision
                FROM assessments a
-               WHERE a.model_version = %s AND a.created_at >= now() - make_interval(days => %s)
+               WHERE a.model_version = %s AND a.inputs <> '{}'::jsonb AND a.created_at >= now() - make_interval(days => %s)
                ORDER BY a.application_id, a.created_at DESC""",
             (model_version, days),
         ).fetchall())
 
     def save_decision(self, assessment_id: UUID, actor: str, decision: str, reason: str) -> dict | None:
         """Returns None if there is no such assessment."""
-        return self._run(lambda c: c.execute(
-            """INSERT INTO decisions (assessment_id, decided_by, decision, reason)
-               SELECT id, %s, %s, %s FROM assessments WHERE id = %s
-               RETURNING created_at, decided_by, decision, reason""",
-            (actor, decision, reason, assessment_id),
-        ).fetchone())
+        def work(c):
+            found = c.execute("SELECT application_id FROM assessments WHERE id = %s",
+                              (assessment_id,)).fetchone()
+            if not found:
+                return None
+            # a review goes to someone who has not decided this application before
+            blocked = c.execute(
+                f"""SELECT {OPEN_REVIEW.format(application='%(application)s')} AND EXISTS (
+                        SELECT 1 FROM decisions d JOIN assessments a ON a.id = d.assessment_id
+                        WHERE a.application_id = %(application)s AND d.decided_by = %(actor)s) AS blocked""",
+                {"application": found["application_id"], "actor": actor}).fetchone()["blocked"]
+            if blocked:
+                raise Refused("A review was requested. Someone who has not decided this application "
+                              "before must decide it.")
+            return c.execute(
+                """INSERT INTO decisions (assessment_id, decided_by, decision, reason)
+                   VALUES (%s, %s, %s, %s) RETURNING created_at, decided_by, decision, reason""",
+                (assessment_id, actor, decision, reason)).fetchone()
+
+        return self._run(work)
+
+    # retention: needs the database owner
+
+    def find_older_than(self, days: int) -> list[int]:
+        """Applications whose newest assessment is that old and not yet erased."""
+        return [row["application_id"] for row in self._run(lambda c: c.execute(
+            """SELECT application_id FROM assessments GROUP BY application_id
+               HAVING max(created_at) < now() - make_interval(days => %s)
+                  AND bool_or(inputs <> '{}'::jsonb)
+               ORDER BY application_id""", (days,)).fetchall())]
+
+    def erase_application(self, application_id: int, reason: str) -> int:
+        """Remove personal data; keep who decided what and when. Returns assessments changed.
+
+        The append-only guards are lifted only inside this one transaction.
+        """
+        guarded = {"assessments": "assessments_append_only", "decisions": "decisions_append_only",
+                   "reviews": "reviews_append_only", "notices": "notices_append_only"}
+        ids = "(SELECT id FROM assessments WHERE application_id = %s)"
+
+        def work(c):
+            for table, trigger in guarded.items():
+                c.execute(f"ALTER TABLE {table} DISABLE TRIGGER {trigger}")
+            changed = c.execute(
+                """UPDATE assessments SET inputs = '{}'::jsonb,
+                       result = (result - 'explanation') || jsonb_build_object('checks', '[]'::jsonb,
+                                'warnings', '[]'::jsonb, 'model', NULL)
+                   WHERE application_id = %s""", (application_id,)).rowcount
+            c.execute(f"UPDATE decisions SET reason = '[erased]' WHERE assessment_id IN {ids}", (application_id,))
+            c.execute(f"UPDATE reviews SET statement = '[erased]' WHERE assessment_id IN {ids}", (application_id,))
+            c.execute(f"UPDATE notices SET content = '{{}}'::jsonb WHERE assessment_id IN {ids}", (application_id,))
+            for table, trigger in guarded.items():
+                c.execute(f"ALTER TABLE {table} ENABLE TRIGGER {trigger}")
+            if changed:
+                c.execute("INSERT INTO erasures (application_id, reason) VALUES (%s, %s)",
+                          (application_id, reason))
+            return changed
+
+        return self._run(work)

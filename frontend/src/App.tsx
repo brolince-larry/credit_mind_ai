@@ -46,7 +46,7 @@ export default function App() {
       {route.page === "account" ? (
         <AccountPage api={api} user={user} onChange={setUser} />
       ) : route.page === "queue" ? (
-        <Queue api={api} />
+        <Queue key={route.view ?? "awaiting"} api={api} initial={route.view ?? "awaiting"} />
       ) : route.page === "assessment" ? (
         <AssessmentPage key={route.id} api={api} id={route.id} canDecide={officer} />
       ) : route.page === "new" && officer ? (

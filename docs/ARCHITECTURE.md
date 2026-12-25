@@ -38,6 +38,8 @@ React dashboard -> FastAPI -> AssessmentService -> ScoringService (clean, featur
 | scrypt from the standard library | A recognised password hash with no extra dependency | Argon2id is the newer first choice |
 | Two-step codes (TOTP) written with the standard library | Works with common authenticator apps; a stolen password is not enough | The shared secret is stored unencrypted in the database |
 | Request limits in memory | No extra service to run | Each server process counts separately, and restarting resets them |
+| Erasure overwrites personal fields, as database owner only | Keeps the record that a decision happened | It lifts the audit guards for one transaction; an owner could misuse that |
+| Applicant notice written by the officer, plus flagged points | The person who decided gives the reason | Depends on the officer writing well |
 | API keys kept for scripts | Services cannot type a password | Keys do not expire |
 | Restricted database login for the API | It cannot alter or delete the audit trail, or create, disable or promote accounts | A second password to manage |
 | Caddy in front | HTTPS and certificates with a few lines of configuration | One more container |

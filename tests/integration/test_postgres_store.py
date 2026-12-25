@@ -9,7 +9,7 @@ import pytest
 from creditmind.auth import totp
 from creditmind.auth.passwords import hash_password
 from creditmind.auth.service import MAX_FAILURES, AuthService, CodeRequired
-from creditmind.storage.postgres import APP_ROLE, PostgresStore, StorageError
+from creditmind.storage.postgres import APP_ROLE, PostgresStore, Refused, StorageError
 
 URL = os.environ.get("CREDITMIND_TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not URL, reason="CREDITMIND_TEST_DATABASE_URL is not set")
@@ -50,7 +50,7 @@ def test_unknown_assessment(store):
     "DELETE FROM assessments",
     "UPDATE decisions SET decision = 'approve'",
     "DELETE FROM decisions",
-    "TRUNCATE assessments, decisions",
+    "TRUNCATE assessments CASCADE",
 ])
 def test_records_cannot_be_changed_or_removed(store, saved, statement):
     with pytest.raises(StorageError, match="cannot be changed"):
@@ -175,3 +175,72 @@ def test_two_step_and_password_change_in_the_database(store, account):
     assert auth.change_password(auth.user_for(token), token, "correct horse battery", "another long passphrase")
     assert store.reset_two_step(account)
     assert auth.sign_in(account, "another long passphrase")
+
+
+def new_application():
+    return uuid4().int % 10**12
+
+
+def test_consent_review_and_erasure(store):
+    application = new_application()
+    inputs = {"SK_ID_CURR": application, "AMT_INCOME_TOTAL": 100}
+    result = RESULT | {"model": {"probability_of_default": 0.3}, "checks": [{"check": "x"}],
+                       "explanation": {"increases_risk": []}}
+    first = store.save_assessment("alice", inputs, result, "CF-1")
+    with pytest.raises(Refused, match="no decision"):
+        store.request_review(first, "alice", "please")
+    store.save_decision(first, "alice", "decline", "private note")
+    before = store.overview(1)["open_reviews"]
+    assert store.request_review(first, "alice", "please look again")
+    assert store.overview(1)["open_reviews"] == before + 1
+    with pytest.raises(Refused, match="already open"):
+        store.request_review(first, "alice", "again")
+
+    second = store.save_assessment("alice", inputs, result, "CF-1")  # reassessing does not get round it
+    with pytest.raises(Refused, match="must decide"):
+        store.save_decision(second, "alice", "approve", "x")
+    [listed] = store.list_assessments(review=True, application_id=application)
+    assert store.get_assessment(first)["review_open"]
+    store.save_decision(second, "bob", "approve", "checked")
+    assert store.list_assessments(review=True, application_id=application) == []
+
+    assert store.withdraw_consent(application, "CF-1", "alice")
+    with pytest.raises(Refused, match="withdrawn"):
+        store.save_assessment("alice", inputs, result, "CF-1")
+    assert store.get_assessment(first)["consent_withdrawn"]
+    store.save_notice(first, "alice", {"explanation": "personal"})
+
+    assert store.erase_application(application, "test") == 2
+    record = store.get_assessment(first)
+    assert record["inputs"] == {} and "explanation" not in record["result"]
+    assert record["result"]["model"] is None and record["result"]["status"] == "needs_review"
+    assert [(d["decided_by"], d["reason"]) for d in record["decisions"]] == [("alice", "[erased]")]
+    assert record["reviews"][0]["statement"] == "[erased]"
+    notices = store._run(lambda c: c.execute("SELECT content FROM notices WHERE assessment_id = %s", (first,)).fetchall())
+    assert [n["content"] for n in notices] == [{}]
+    with pytest.raises(StorageError, match="cannot be changed"):  # the guards are back on
+        store._run(lambda c: c.execute("DELETE FROM assessments"))
+
+
+def test_the_api_login_cannot_erase(store):
+    store.create_app_role("integration-test-only")
+    parts = urlsplit(URL)
+    host = parts.netloc.rpartition("@")[2]
+    limited = PostgresStore(urlunsplit(parts._replace(netloc=f"{APP_ROLE}:integration-test-only@{host}")))
+    application = new_application()
+    saved = limited.save_assessment("alice", {"SK_ID_CURR": application}, RESULT, "CF-1")
+    assert limited.get_assessment(saved)
+    limited.save_decision(saved, "alice", "decline", "x")
+    assert limited.request_review(saved, "alice", "y")
+    limited.save_notice(saved, "alice", {})
+    with pytest.raises(StorageError, match="permission denied|must be owner"):
+        limited.erase_application(application, "no")
+
+
+def test_retention_finds_only_old_unerased_applications(store):
+    application = new_application()
+    store.save_assessment("alice", {"SK_ID_CURR": application, "AMT_CREDIT": 1}, RESULT)
+    assert application not in store.find_older_than(1)
+    assert application in store.find_older_than(0)
+    store.erase_application(application, "test")
+    assert application not in store.find_older_than(0)

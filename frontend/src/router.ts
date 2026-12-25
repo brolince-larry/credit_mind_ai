@@ -3,19 +3,20 @@ import { useEffect, useState } from "react";
 // Addresses after "#" keep reload and the back button working without a routing library.
 export type Route =
   | { page: "overview" }
-  | { page: "queue" }
+  | { page: "queue"; view?: "review" }
   | { page: "new" }
   | { page: "account" }
   | { page: "assessment"; id: string };
 
 export function parse(hash: string): Route {
   const [page, id] = hash.replace(/^#\/?/, "").split("/");
+  if (page === "queue" && id === "review") return { page, view: "review" };
   if (page === "assessment" && id) return { page, id: decodeURIComponent(id) };
   return page === "queue" || page === "new" || page === "account" ? { page } : { page: "overview" };
 }
 
 export const href = (route: Route) =>
-  route.page === "assessment" ? `#/assessment/${encodeURIComponent(route.id)}` : `#/${route.page}`;
+  route.page === "assessment" ? `#/assessment/${encodeURIComponent(route.id)}` : route.page === "queue" && route.view ? `#/queue/${route.view}` : `#/${route.page}`;
 
 export const go = (route: Route) => { window.location.hash = href(route); };
 

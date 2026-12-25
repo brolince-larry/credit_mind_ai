@@ -4,11 +4,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import AccountPage from "./components/AccountPage";
 import { createApi, type AssessmentRecord } from "./api";
+import ApplicantRights from "./components/ApplicantRights";
+import ApplicationForm from "./components/ApplicationForm";
 import AssessmentView from "./components/AssessmentView";
 
 const record: AssessmentRecord = {
   id: "abc", created_at: "2026-01-02T10:00:00Z", created_by: "alice", application_id: 7,
   model_version: "m@1", policy_version: "p-1", decisions: [],
+  reviews: [], review_open: false, consent_reference: "CF-1", consent_withdrawn: false,
   result: {
     status: "needs_review",
     model: { probability_of_default: 0.406, calibrated: true },
@@ -70,7 +73,7 @@ describe("server errors", () => {
 });
 
 const overview = {
-  days: 30, awaiting: 4, awaiting_review: 3, assessed: 8, needs_review: 2, approve: 1, decline: 1,
+  days: 30, awaiting: 4, awaiting_review: 3, open_reviews: 0, assessed: 8, needs_review: 2, approve: 1, decline: 1,
   refer: 0, under_5: 3, from_5: 1, from_10: 1, from_20: 3, no_score: 0,
 };
 const row = {
@@ -123,6 +126,17 @@ describe("signed in", () => {
     await userEvent.type(screen.getByLabelText("Application ID"), "9x9");
     await userEvent.click(screen.getByRole("button", { name: "Find" }));
     expect(await screen.findByText("No matching assessment for application 99.")).toBeTruthy();
+  });
+
+  it("links waiting reviews to their own queue", async () => {
+    serve("officer", {
+      "GET /v1/overview": [200, { ...overview, open_reviews: 1 }],
+      "GET /v1/assessments?limit=25&awaiting=false&review=true": [200, [row]],
+    });
+    render(<App />);
+    await userEvent.click(await screen.findByRole("link", { name: "1 review request(s)" }));
+    expect(await screen.findByRole("link", { name: "7" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Review requested" }).getAttribute("aria-pressed")).toBe("true");
   });
 
   it("returns to sign-in when the session has ended", async () => {
@@ -191,5 +205,47 @@ describe("account security", () => {
     await userEvent.click(screen.getByRole("button", { name: "Turn on" }));
     expect(await screen.findByText("aaaaa-bbbbb")).toBeTruthy();
     expect(onChange).toHaveBeenCalledWith({ ...user, two_step: true });
+  });
+});
+
+describe("applicant rights", () => {
+  const decided = {
+    ...record,
+    decisions: [{ created_at: "2026-01-03T10:00:00Z", decided_by: "alice", decision: "decline" as const, reason: "x" }],
+  };
+
+  it("sends nothing without a consent reference", async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    render(<ApplicationForm onSubmit={onSubmit} />);
+    for (const [label, value] of [["Application ID", "1"], ["Age (years)", "30"], ["Income", "100"], ["Loan amount", "50"]]) {
+      await userEvent.type(screen.getByLabelText(`${label} *`), value);
+    }
+    await userEvent.click(screen.getByRole("button", { name: "Assess application" }));
+    expect(screen.getByText(/signed consent form\./)).toBeTruthy();
+    expect(onSubmit).not.toHaveBeenCalled();
+    await userEvent.type(screen.getByLabelText("Signed consent form reference *"), " CF-9 ");
+    await userEvent.click(screen.getByRole("button", { name: "Assess application" }));
+    expect(onSubmit.mock.calls[0][0].consent_reference).toBe("CF-9");
+  });
+
+  it("shows the notice the server issued", async () => {
+    const issueNotice = vi.fn().mockResolvedValue({
+      lender: "Example Lender", contact: "c@example.com", review_days: 30, example: true, application_id: 7,
+      consent_reference: "CF-1", outcome: "Your application was not approved.",
+      explanation: "The instalment is too large for your income.", flagged: ["A flagged point."],
+    });
+    render(<ApplicantRights api={{ ...createApi(), issueNotice }} record={decided} canAct onChange={vi.fn()} />);
+    await userEvent.type(screen.getByLabelText("Explanation for the applicant"), "The instalment is too large for your income.");
+    await userEvent.click(screen.getByRole("button", { name: "Create notice" }));
+    expect(await screen.findByText("Your application was not approved.")).toBeTruthy();
+    expect(screen.getByText("A flagged point.")).toBeTruthy();
+    expect(screen.getByText(/example wording/i)).toBeTruthy();
+  });
+
+  it("offers review and notice only after a decision", () => {
+    render(<ApplicantRights api={createApi()} record={record} canAct onChange={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Create notice" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Record review request" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Withdraw consent" })).toBeTruthy();
   });
 });

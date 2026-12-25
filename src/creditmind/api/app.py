@@ -20,7 +20,8 @@ from creditmind.api.schemas import build_application_model
 from creditmind.auth.service import OFFICER, SESSION_HOURS, AuthService, CodeRequired, User
 from creditmind.auth.totp import setup_uri
 from creditmind.decision.assessment import DEFAULT_MODEL, AssessmentService
-from creditmind.storage.postgres import PostgresStore, StorageError
+from creditmind.decision.notice import build_notice, load_settings
+from creditmind.storage.postgres import PostgresStore, Refused, StorageError
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
@@ -73,6 +74,25 @@ def qr_image(text: str) -> str:
     return "data:image/svg+xml;base64," + base64.b64encode(buffer.getvalue()).decode()
 
 
+class Withdrawal(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    application_id: int = Field(ge=0, le=2**62)
+    reference: str = Field(min_length=1, max_length=100)
+
+
+class ReviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    statement: str = Field(min_length=1, max_length=2000)  # what the applicant says
+
+
+class NoticeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    explanation: str = Field(min_length=20, max_length=2000)  # written for the applicant
+
+
 def parse_api_keys(users: str | None, single: str | None) -> dict[str, str]:
     """'alice:key1,bob:key2' plus an optional single development key."""
     keys = {}
@@ -89,7 +109,7 @@ def parse_api_keys(users: str | None, single: str | None) -> dict[str, str]:
 
 
 def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth: AuthService | None = None,
-               cookie_secure: bool = True, docs: bool = True) -> FastAPI:
+               cookie_secure: bool = True, docs: bool = True, notice_settings: dict | None = None) -> FastAPI:
     app = FastAPI(title="CreditMind AI", version="0.3.0", docs_url="/docs" if docs else None,
                   redoc_url=None, openapi_url="/openapi.json" if docs else None)
     # per client address: password checks are expensive and are what gets attacked
@@ -156,6 +176,12 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
         log.error("Audit storage failed: %s", type(error.__cause__).__name__)
         return JSONResponse({"detail": "Audit database unavailable; nothing was returned."},
                             status_code=503)
+
+    notice_settings = notice_settings or load_settings(PROJECT_ROOT / "config" / "notice.toml")
+
+    @app.exception_handler(Refused)
+    async def refused(request: Request, error: Refused):
+        return JSONResponse({"detail": str(error)}, status_code=409)
 
     @app.get("/health")
     def health():
@@ -250,16 +276,17 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
     def assess(application: Application, user: User = Depends(officer),
                audit=Depends(audit_store)):
         inputs = application.model_dump()
+        consent = inputs.pop("consent_reference").strip()
         result = service.assess(inputs)
         # saved first: a result that cannot be recorded is not handed out
-        assessment_id = audit.save_assessment(user.name, inputs, result)
+        assessment_id = audit.save_assessment(user.name, inputs, result, consent)
         return {"assessment_id": assessment_id} | result
 
     @app.get("/v1/assessments", dependencies=[Depends(current_user)])
     def recent_assessments(limit: int = Query(50, ge=1, le=200), awaiting: bool = False,
                            application_id: int | None = Query(None, ge=0, le=2**62),
-                           audit=Depends(audit_store)):
-        return audit.list_assessments(limit, awaiting, application_id)
+                           review: bool = False, audit=Depends(audit_store)):
+        return audit.list_assessments(limit, awaiting, application_id, review)
 
     @app.get("/v1/overview", dependencies=[Depends(current_user)])
     def overview(days: int = Query(30, ge=1, le=365), audit=Depends(audit_store)):
@@ -280,6 +307,33 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
             raise HTTPException(404, "No such assessment.")
         return saved
 
+    @app.post("/v1/consents/withdraw", status_code=201)
+    def withdraw(body: Withdrawal, user: User = Depends(officer), audit=Depends(audit_store)):
+        if not audit.withdraw_consent(body.application_id, body.reference, user.name):
+            raise HTTPException(404, "No such consent.")
+        return {"withdrawn": True}
+
+    @app.post("/v1/assessments/{assessment_id}/reviews", status_code=201)
+    def ask_for_review(assessment_id: UUID, body: ReviewRequest, user: User = Depends(officer),
+                       audit=Depends(audit_store)):
+        if not audit.request_review(assessment_id, user.name, body.statement):
+            raise HTTPException(404, "No such assessment.")
+        return {"requested": True}
+
+    @app.post("/v1/assessments/{assessment_id}/notice", status_code=201)
+    def issue_notice(assessment_id: UUID, body: NoticeRequest, user: User = Depends(officer),
+                     audit=Depends(audit_store)):
+        record = audit.get_assessment(assessment_id)
+        if record is None:
+            raise HTTPException(404, "No such assessment.")
+        if not record["decisions"]:
+            raise HTTPException(409, "Record a decision before issuing a notice.")
+        if record.get("review_open"):
+            raise HTTPException(409, "A review is open. Decide it before issuing a notice.")
+        notice = build_notice(record, body.explanation, notice_settings)
+        audit.save_notice(assessment_id, user.name, notice)  # kept exactly as issued
+        return notice
+
     return app
 
 
@@ -295,4 +349,5 @@ def create_default_app() -> FastAPI:
         service, keys, store, AuthService(store) if store else None,
         cookie_secure=os.environ.get("CREDITMIND_COOKIE_SECURE", "true").lower() != "false",
         docs=os.environ.get("CREDITMIND_DOCS", "on").lower() != "off",
+        notice_settings=load_settings(os.environ.get("CREDITMIND_NOTICE", PROJECT_ROOT / "config" / "notice.toml")),
     )

@@ -10,6 +10,7 @@ import json
 import os
 import ssl
 import sys
+import time
 from pathlib import Path
 
 import httpx
@@ -28,6 +29,7 @@ CASES = [
     ("misspelt field", {"AMT_INCOM": 1}, 422, "AMT_INCOM"),
     ("gender sent", {"CODE_GENDER": "F"}, 422, "CODE_GENDER"),
     ("acquaintance field sent", {"DEF_30_CNT_SOCIAL_CIRCLE": 1}, 422, "DEF_30_CNT_SOCIAL_CIRCLE"),
+    ("no consent", {"consent_reference": ""}, 422, "consent_reference"),
     ("number sent as text", {"AMT_CREDIT": "5000"}, 422, "AMT_CREDIT"),
 ]
 
@@ -54,6 +56,8 @@ def main():
     except httpx.TransportError as error:
         raise SystemExit(f"No server answering at {BASE} ({error}).")
 
+    application["consent_reference"] = "SMOKE-TEST"
+    application["SK_ID_CURR"] = 900_000_000 + int(time.time()) % 100_000_000
     url = "/v1/assessments"
     with httpx.Client(**options) as stranger:
         report("health", stranger.get("/health").status_code == 200, "")
@@ -99,6 +103,14 @@ def main():
         decisions = client.get(record, headers=auth).json().get("decisions", [])
         report("decision recorded", decision.status_code == 201 and len(decisions) == 1,
                f"HTTP {decision.status_code}")
+        notice = client.post(f"{record}/notice", headers=auth,
+                             json={"explanation": "Smoke test of the applicant notice."})
+        report("notice issued", notice.status_code == 201, f"HTTP {notice.status_code}")
+        review = client.post(f"{record}/reviews", headers=auth, json={"statement": "Smoke test"})
+        report("review recorded", review.status_code == 201, f"HTTP {review.status_code}")
+        again = client.post(f"{record}/decisions", headers=auth,
+                            json={"decision": "approve", "reason": "Smoke test"})
+        report("same officer blocked", again.status_code == 409, f"HTTP {again.status_code}")
         if user and password:
             client.delete("/v1/session")
             code = client.get(url).status_code

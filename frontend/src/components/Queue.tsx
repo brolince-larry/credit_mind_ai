@@ -7,13 +7,17 @@ import { useLoad } from "../useLoad";
 const PAGE = 25;
 const MAX = 200; // the server's limit
 
-export default function Queue({ api }: { api: Api }) {
-  const [awaiting, setAwaiting] = useState(true);
+export type View = "awaiting" | "review" | "all";
+
+export default function Queue({ api, initial = "awaiting" }: { api: Api; initial?: View }) {
+  const [view, setView] = useState<View>(initial);
+  const awaiting = view === "awaiting";
   const [typed, setTyped] = useState("");
   const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(PAGE);
   const { data: rows, error, loading } = useLoad(
-    () => api.list({ awaiting, applicationId: search, limit }), `${awaiting} ${search} ${limit}`);
+    () => api.list({ awaiting, review: view === "review", applicationId: search, limit }),
+    `${view} ${search} ${limit}`);
 
   function find(event: FormEvent) {
     event.preventDefault();
@@ -21,16 +25,16 @@ export default function Queue({ api }: { api: Api }) {
     setLimit(PAGE);
   }
 
-  const tab = (value: boolean, text: string) => (
-    <button type="button" aria-pressed={awaiting === value}
-      onClick={() => { setAwaiting(value); setLimit(PAGE); }}>{text}</button>
+  const tab = (value: View, text: string) => (
+    <button type="button" aria-pressed={view === value}
+      onClick={() => { setView(value); setLimit(PAGE); }}>{text}</button>
   );
 
   return (
     <>
       <div className="page-head"><h1>Work queue</h1></div>
       <div className="toolbar">
-        <div className="tabs">{tab(true, "Awaiting decision")}{tab(false, "All assessments")}</div>
+        <div className="tabs">{tab("awaiting", "Awaiting decision")}{tab("review", "Review requested")}{tab("all", "All assessments")}</div>
         <form onSubmit={find} role="search">
           <input aria-label="Application ID" placeholder="Application ID" inputMode="numeric"
             value={typed} onChange={(e) => setTyped(e.target.value.replace(/\D/g, ""))} />
@@ -43,7 +47,8 @@ export default function Queue({ api }: { api: Api }) {
           : rows.length === 0 ? (
             <p className="empty">
               {search ? `No matching assessment for application ${search}.`
-                : awaiting ? "Nothing is waiting for a decision." : "Nothing assessed yet."}
+                : awaiting ? "Nothing is waiting for a decision."
+                : view === "review" ? "No reviews are waiting." : "Nothing assessed yet."}
             </p>
           ) : (
             <table>

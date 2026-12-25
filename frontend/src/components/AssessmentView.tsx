@@ -31,6 +31,12 @@ export default function AssessmentView({ record, onDecide }: Props) {
         Assessed {when(record.created_at)} by {record.created_by} · model {record.model_version} · policy{" "}
         {record.policy_version}
       </p>
+      {record.review_open && (
+        <p className="warning">⚠ The applicant asked for a review. Someone who has not decided this application before must decide it.</p>
+      )}
+      {record.consent_withdrawn && (
+        <p className="warning">⚠ The applicant withdrew consent. Do not use this data further.</p>
+      )}
       {result.warnings.map((warning) => <p key={warning} className="warning">⚠ {warning}</p>)}
 
       <div className="split">

@@ -5,6 +5,7 @@
 !config
 !scripts/init_database.py
 !scripts/manage_users.py
+!scripts/purge_data.py
 !frontend
 !deploy/Caddyfile
 frontend/node_modules

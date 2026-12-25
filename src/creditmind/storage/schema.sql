@@ -68,3 +68,51 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret text;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled boolean NOT NULL DEFAULT false;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_last_step bigint;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS recovery_codes text[] NOT NULL DEFAULT '{}';
+
+-- Applicant rights: consent, review requests, notices and erasure.
+ALTER TABLE assessments ADD COLUMN IF NOT EXISTS consent_reference text;
+
+CREATE TABLE IF NOT EXISTS consent_events (
+    id             bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    created_at     timestamptz NOT NULL DEFAULT now(),
+    application_id bigint      NOT NULL,
+    reference      text        NOT NULL CHECK (length(trim(reference)) > 0),
+    event          text        NOT NULL CHECK (event IN ('given', 'withdrawn')),
+    recorded_by    text        NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS reviews (
+    id            bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    assessment_id uuid        NOT NULL REFERENCES assessments (id),
+    created_at    timestamptz NOT NULL DEFAULT now(),
+    recorded_by   text        NOT NULL,
+    statement     text        NOT NULL CHECK (length(trim(statement)) > 0)
+);
+
+CREATE TABLE IF NOT EXISTS notices (
+    id            bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    assessment_id uuid        NOT NULL REFERENCES assessments (id),
+    created_at    timestamptz NOT NULL DEFAULT now(),
+    issued_by     text        NOT NULL,
+    content       jsonb       NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS erasures (
+    id             bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    created_at     timestamptz NOT NULL DEFAULT now(),
+    application_id bigint      NOT NULL,
+    reason         text        NOT NULL
+);
+
+CREATE OR REPLACE TRIGGER consent_events_append_only
+    BEFORE UPDATE OR DELETE OR TRUNCATE ON consent_events
+    FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();
+CREATE OR REPLACE TRIGGER reviews_append_only
+    BEFORE UPDATE OR DELETE OR TRUNCATE ON reviews
+    FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();
+CREATE OR REPLACE TRIGGER notices_append_only
+    BEFORE UPDATE OR DELETE OR TRUNCATE ON notices
+    FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();
+CREATE OR REPLACE TRIGGER erasures_append_only
+    BEFORE UPDATE OR DELETE OR TRUNCATE ON erasures
+    FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();

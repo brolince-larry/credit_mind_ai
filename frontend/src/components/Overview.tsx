@@ -35,6 +35,11 @@ export default function Overview({ api, officer }: { api: Api; officer: boolean 
       {error && <p role="alert" className="error">{error}</p>}
       {!data ? !error && <p role="status" className="hint">Loading…</p> : (
         <>
+          {data.open_reviews > 0 && (
+            <p className="warning">
+              ⚠ <a href={href({ page: "queue", view: "review" })}>{data.open_reviews} review request(s)</a> waiting for another officer.
+            </p>
+          )}
           <div className="tiles">
             <a className="card tile" href={href({ page: "queue" })}>
               <span className="figure">{data.awaiting}</span>

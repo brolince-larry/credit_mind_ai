@@ -43,11 +43,11 @@ data, so scores cannot be compared with ours.
 
 ## Gaps, in the order proposed
 
-### 1. Applicant rights
+### 1. Applicant rights (built; see [applicant rights](APPLICANT_RIGHTS.md), legal review still needed)
 - Plain-language reasons for the applicant, and a printable decision notice
 - Consent recorded with each application, and withdrawal
 - Request for review, assigned to a different officer
-- Data retention and erasure. The audit tables currently forbid deletion, so this needs a design choice
+- Data retention and erasure
 
 ### 2. A model that can be defended
 - Monotonic constraints

@@ -11,11 +11,12 @@ from creditmind.features.engineering import build_features
 from creditmind.models.default_prediction.schema import FeatureSchema
 from creditmind.policy.engine import Policy
 from creditmind.scoring.service import ScoringService
-from creditmind.storage.postgres import StorageError
+from creditmind.storage.postgres import Refused, StorageError
 
 KEY = {"X-API-Key": "test-key"}
 USERS = {"alice": "test-key", "bob": "bob-key"}
-MINIMAL = {"SK_ID_CURR": 7, "AMT_INCOME_TOTAL": 100_000, "AMT_CREDIT": 200_000, "DAYS_BIRTH": -12_000}
+MINIMAL = {"SK_ID_CURR": 7, "AMT_INCOME_TOTAL": 100_000, "AMT_CREDIT": 200_000, "DAYS_BIRTH": -12_000,
+           "consent_reference": "CF-1"}
 
 
 class StubModel:
@@ -44,17 +45,41 @@ class MemoryStore:
 
     def __init__(self):
         self.records = {}
+        self.withdrawn, self.notices = set(), []
 
-    def save_assessment(self, actor, inputs, result):
+    def save_assessment(self, actor, inputs, result, consent_reference=None):
+        if (inputs["SK_ID_CURR"], consent_reference) in self.withdrawn:
+            raise Refused("Consent under that reference was withdrawn.")
         key = uuid4()
-        self.records[key] = {"created_by": actor, "inputs": inputs, "result": result, "decisions": []}
+        self.records[key] = {"created_by": actor, "application_id": inputs["SK_ID_CURR"], "inputs": inputs,
+                             "result": result, "decisions": [], "consent_reference": consent_reference,
+                             "review_open": False}
         return str(key)
 
     def get_assessment(self, key):
         return self.records.get(key)
 
-    def list_assessments(self, limit, awaiting=False, application_id=None):
-        self.asked = (limit, awaiting, application_id)
+    def withdraw_consent(self, application_id, reference, actor):
+        given = any(r["application_id"] == application_id and r["consent_reference"] == reference
+                    for r in self.records.values())
+        if given:
+            self.withdrawn.add((application_id, reference))
+        return given
+
+    def request_review(self, key, actor, statement):
+        record = self.records.get(key)
+        if record is None:
+            return False
+        if not record["decisions"]:
+            raise Refused("There is no decision to review yet.")
+        record["review_open"] = True
+        return True
+
+    def save_notice(self, key, actor, content):
+        self.notices.append((actor, content))
+
+    def list_assessments(self, limit, awaiting=False, application_id=None, review=False):
+        self.asked = (limit, awaiting, application_id, review)
         newest = list(self.records.items())[::-1][:limit]
         return [{"id": str(key), "status": r["result"]["status"]} for key, r in newest]
 
@@ -62,15 +87,20 @@ class MemoryStore:
         return {"assessed": len(self.records)}
 
     def save_decision(self, key, actor, decision, reason):
-        if key not in self.records:
+        record = self.records.get(key)
+        if record is None:
             return None
+        if record["review_open"]:
+            if any(d["decided_by"] == actor for d in record["decisions"]):
+                raise Refused("A review was requested. Someone else must decide it.")
+            record["review_open"] = False
         saved = {"decided_by": actor, "decision": decision, "reason": reason}
         self.records[key]["decisions"].append(saved)
         return saved
 
 
 class BrokenStore(MemoryStore):
-    def save_assessment(self, actor, inputs, result):
+    def save_assessment(self, actor, inputs, result, consent_reference=None):
         raise StorageError("connection refused")
 
 
@@ -189,7 +219,7 @@ def test_recent_assessments_newest_first(client):
 
 def test_queue_filters_reach_the_store(client, store):
     client.get("/v1/assessments?awaiting=true&application_id=7&limit=10", headers=KEY)
-    assert store.asked == (10, True, 7)
+    assert store.asked == (10, True, 7, False)
     assert client.get("/v1/assessments?application_id=abc", headers=KEY).status_code == 422
 
 

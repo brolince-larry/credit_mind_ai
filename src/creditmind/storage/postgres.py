@@ -63,6 +63,18 @@ class PostgresStore:
             (limit,),
         ).fetchall())
 
+    def monitoring_records(self, model_version: str, days: int) -> list[dict]:
+        """The latest assessment of each application, so retries do not count twice."""
+        return self._run(lambda c: c.execute(
+            """SELECT DISTINCT ON (a.application_id) a.inputs, a.result,
+                      (SELECT d.decision FROM decisions d WHERE d.assessment_id = a.id
+                       ORDER BY d.id DESC LIMIT 1) AS decision
+               FROM assessments a
+               WHERE a.model_version = %s AND a.created_at >= now() - make_interval(days => %s)
+               ORDER BY a.application_id, a.created_at DESC""",
+            (model_version, days),
+        ).fetchall())
+
     def save_decision(self, assessment_id: UUID, actor: str, decision: str, reason: str) -> dict | None:
         """Returns None if there is no such assessment."""
         return self._run(lambda c: c.execute(

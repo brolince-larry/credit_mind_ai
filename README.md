@@ -1,0 +1,86 @@
+# CreditMind AI
+
+[![CI](https://github.com/brolince-larry/credit_mind_ai/actions/workflows/ci.yml/badge.svg)](https://github.com/brolince-larry/credit_mind_ai/actions/workflows/ci.yml)
+
+Explainable credit-risk assessment and decision support. It estimates the probability that a loan
+applicant will default, shows why, checks the application against a lending policy, and records the
+loan officer's decision. **It never approves or rejects anyone.**
+
+> **Not for real lending decisions.** The model is trained on a public research dataset, the policy
+> limits are invented examples, and no legal or fairness review has been done. See the
+> [model card](docs/MODEL_CARD.md).
+
+## What it does
+
+- Scores an application with a calibrated LightGBM model (test AUC 0.753)
+- Lists the factors that raised and lowered that applicant's risk
+- Runs policy checks from [config/lending_policy.toml](config/lending_policy.toml)
+- Keeps an append-only audit trail of assessments and decisions in PostgreSQL
+- Reports drift in incoming applications ([monitoring](docs/MONITORING.md))
+
+## Requirements
+
+Python 3.13, Node 22, PostgreSQL 17, and the
+[Home Credit Default Risk](https://www.kaggle.com/competitions/home-credit-default-risk) files in
+`data/raw/`. The data is not part of this repository; download it yourself and follow its terms.
+
+## Setup (PowerShell, from the project root)
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
+
+python scripts/build_clean_dataset.py
+python scripts/build_features.py
+python scripts/train_calibrated.py            # trains and saves the models
+python scripts/build_monitoring_reference.py
+```
+
+## Run
+
+Terminal 1, the API (interactive docs at http://127.0.0.1:8000/docs):
+
+```powershell
+python scripts/dev_database.py start          # local database with no password; test data only
+$env:CREDITMIND_DATABASE_URL = "postgresql://postgres@127.0.0.1:55432/creditmind"
+$env:CREDITMIND_API_KEY = "choose-a-key"
+python -m uvicorn creditmind.api.app:create_default_app --factory --app-dir src
+```
+
+Terminal 2, the dashboard (http://127.0.0.1:5173):
+
+```powershell
+cd frontend
+npm ci
+npm run dev
+```
+
+## Test
+
+```powershell
+python -m pytest                              # no dataset needed
+$env:CREDITMIND_TEST_DATABASE_URL = "postgresql://postgres@127.0.0.1:55432/creditmind_test"
+python -m pytest                              # includes the database tests
+cd frontend; npm test; npm run build
+```
+
+With the API running, `python scripts/make_example_request.py 100002` and then
+`python scripts/smoke_test_api.py` check it end to end.
+
+## Settings
+
+| Environment variable | Purpose |
+|---|---|
+| `CREDITMIND_API_KEY` | One development key (user `local-dev`) |
+| `CREDITMIND_API_KEYS` | Named users: `alice:key1,bob:key2` |
+| `CREDITMIND_DATABASE_URL` | Audit database; without it, assessments are refused |
+| `CREDITMIND_MODEL_DIR` | Use a different trained model |
+| `CREDITMIND_POLICY` | Use a different policy file |
+
+## Documentation
+
+- [Architecture and the reasons behind it](docs/ARCHITECTURE.md)
+- [Model card: performance, fairness, limits](docs/MODEL_CARD.md)
+- [Monitoring](docs/MONITORING.md)
+- [Contributing](CONTRIBUTING.md) and [security](SECURITY.md)

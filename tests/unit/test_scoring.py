@@ -52,3 +52,9 @@ def test_calibrator_is_applied_and_declared(service, raw_applications):
     result = service.score(raw_applications.row(0, named=True))
     assert result["probability_of_default"] == pytest.approx(0.125)
     assert result["calibrated"] is True
+
+
+def test_batch_scoring_matches_scoring_one_at_a_time(service, raw_applications):
+    batch = raw_applications.head(3)  # the fourth has an implausible income
+    one_at_a_time = [service.score(row)["probability_of_default"] for row in batch.iter_rows(named=True)]
+    assert list(service.score_many(batch)) == pytest.approx(one_at_a_time)

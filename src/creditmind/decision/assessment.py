@@ -19,6 +19,12 @@ def fingerprint(*paths: Path) -> str:
     return digest.hexdigest()
 
 
+def model_version(bundle_dir: Path) -> str:
+    """Folder name plus a fingerprint of the files that decide a score."""
+    bundle_dir = Path(bundle_dir)
+    return f"{bundle_dir.name}@{fingerprint(*(bundle_dir / name for name in MODEL_FILES))[:12]}"
+
+
 class AssessmentService:
 
     def __init__(self, scoring: ScoringService, policy: Policy,
@@ -31,9 +37,8 @@ class AssessmentService:
     @classmethod
     def load(cls, bundle_dir: Path, policy_path: Path) -> "AssessmentService":
         bundle_dir = Path(bundle_dir)
-        files = fingerprint(*(bundle_dir / name for name in MODEL_FILES))
         return cls(ScoringService.load_bundle(bundle_dir), Policy.load(policy_path),
-                   f"{bundle_dir.name}@{files[:12]}", fingerprint(policy_path))
+                   model_version(bundle_dir), fingerprint(policy_path))
 
     def assess(self, application: dict) -> dict:
         checks = run_checks(application, self.policy)

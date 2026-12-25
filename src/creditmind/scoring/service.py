@@ -65,9 +65,24 @@ class ScoringService:
         fields = self.input_fields()
         row = {name: application.get(name) for name in fields}
         types = {name: pl.Float64 if kind is float else pl.String for name, kind in fields.items()}
-        raw = pl.DataFrame([row], schema=types)
+        features, X = self._encode(pl.DataFrame([row], schema=types))
+        return row, features, X
+
+    def _encode(self, raw: pl.DataFrame):
         features, _ = build_features(apply_cleaning(raw, self.medians))
-        return row, features, self.schema.transform(features)
+        return features, self.schema.transform(features)
+
+    def _probabilities(self, X):
+        probability = self.model.predict_proba(X)[:, 1]
+        return self.calibrator.predict(probability) if self.calibrator else probability
+
+    def score_many(self, applications: pl.DataFrame):
+        """Probabilities for many applications, prepared exactly like a single one."""
+        raw = applications.select(
+            pl.col(name).cast(pl.Float64 if kind is float else pl.String)
+            for name, kind in self.input_fields().items()
+        )
+        return self._probabilities(self._encode(raw)[1])
 
     def explain(self, application: dict) -> dict:
         row, features, X = self._prepare(application)
@@ -75,9 +90,7 @@ class ScoringService:
 
     def score(self, application: dict) -> dict:
         row, features, X = self._prepare(application)
-        probability = self.model.predict_proba(X)[:, 1]
-        if self.calibrator:
-            probability = self.calibrator.predict(probability)
+        probability = self._probabilities(X)
         warnings = [
             f"Unrecognised value for {name}: {', '.join(values)}"
             for name, values in self.schema.unknown_categories(features).items()

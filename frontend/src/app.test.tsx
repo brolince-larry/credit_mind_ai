@@ -11,6 +11,7 @@ import LoanOffer from "./components/LoanOffer";
 import CustomerPage from "./components/CustomerPage";
 import Customers from "./components/Customers";
 import Governance from "./components/Governance";
+import Identity from "./components/Identity";
 import Payments from "./components/Payments";
 import Dashboard from "./components/Dashboard";
 import Collections from "./components/Collections";
@@ -445,7 +446,7 @@ describe("customers", () => {
       expect.objectContaining({ method: "POST", body: JSON.stringify({ text: "Amina" }) }));
   });
 
-  const customer = { application_id: 7, details: null, assessments: [], loans: [] };
+  const customer = { application_id: 7, details: null, assessments: [], loans: [], identity: { status: "not_checked" as const, check: null, phone_confirmed: null } };
 
   it("lets an officer record a name and phone", async () => {
     const api = createApi();
@@ -573,5 +574,23 @@ describe("payments and governance", () => {
     render(<Governance api={api} />);
     expect(await screen.findByText("Gaps need attention.")).toBeTruthy();
     expect(screen.getByText(/10.6% for Men against 6.7% for Women/)).toBeTruthy();
+  });
+});
+
+describe("identity", () => {
+  it("records a check only for staff who may, and asks that the document was seen", async () => {
+    const api = createApi();
+    api.checkIdentity = vi.fn().mockResolvedValue(undefined);
+    const identity = { status: "not_checked" as const, check: null, phone_confirmed: null };
+    const { rerender } = render(<Identity api={api} id="7" identity={identity} canCheck={false} hasDetails onSaved={async () => {}} />);
+    expect(screen.queryByText("Record an ID check")).toBeNull();
+    rerender(<Identity api={api} id="7" identity={identity} canCheck hasDetails onSaved={async () => {}} />);
+    await userEvent.click(screen.getByText("Record an ID check"));
+    await userEvent.type(screen.getByLabelText("Document number"), "12345678");
+    await userEvent.click(screen.getByRole("button", { name: "Save check" }));
+    expect(api.checkIdentity).not.toHaveBeenCalled(); // the box is not ticked
+    await userEvent.click(screen.getByRole("checkbox"));
+    await userEvent.click(screen.getByRole("button", { name: "Save check" }));
+    expect(api.checkIdentity).toHaveBeenCalledWith("7", expect.objectContaining({ number: "12345678", seen_in_person: true }));
   });
 });

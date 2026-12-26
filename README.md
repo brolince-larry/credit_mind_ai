@@ -23,6 +23,7 @@ loan officer's decision. **It never approves or rejects anyone.**
   ([how it works](docs/LENDING.md))
 - Requests repayments by M-PESA and checks them against the statement ([setup](docs/MPESA.md); simulator included)
 - Finds a customer by name, phone or number and shows their applications, loans and payments
+- Holds a loan back until a staff ID check is recorded ([identity checks](docs/IDENTITY.md))
 - Gives customers a phone web app: offers, loans, history and paying by M-PESA ([customer app](docs/CUSTOMER_APP.md))
 - Lists payments, and shows how the model's errors differ by gender and age
 - Keeps a collections queue: overdue loans in the order to call them, with promises kept or broken

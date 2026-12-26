@@ -281,6 +281,21 @@ export interface Customer {
   details: { full_name: string; phone: string; recorded_by: string; created_at: string } | null;
   assessments: Summary[];
   loans: LoanRecord[];
+  identity: Identity;
+}
+
+export interface IdentityCheck {
+  outcome: "verified" | "rejected";
+  document: "national_id" | "passport";
+  number: string;
+  seen_in_person: boolean;
+  note: string;
+}
+
+export interface Identity {
+  status: "verified" | "rejected" | "name_changed" | "not_checked";
+  check: { created_at: string; checked_by: string; outcome: string; document: IdentityCheck["document"]; number_last4: string; note: string } | null;
+  phone_confirmed: { confirmed_at: string; simulated: boolean } | null;
 }
 
 export interface LoanBook {
@@ -473,6 +488,8 @@ export function createApi(onSignedOut: () => void = () => {}) {
     },
     findCustomers: (text: string) => request<CustomerSummary[]>("/v1/customers/search", "POST", { text }),
     customer: (id: string) => request<Customer>(`/v1/customers/${encodeURIComponent(id)}`),
+    checkIdentity: (id: string, body: IdentityCheck) =>
+      request<void>(`/v1/customers/${encodeURIComponent(id)}/identity`, "POST", body),
     saveCustomer: (id: string, full_name: string, phone: string) =>
       request<void>(`/v1/customers/${encodeURIComponent(id)}/details`, "POST", { full_name, phone }),
     mpesa: () => request<{ enabled: boolean; simulated: boolean }>("/v1/mpesa"),

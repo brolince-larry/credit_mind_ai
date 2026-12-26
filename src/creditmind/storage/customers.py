@@ -66,4 +66,5 @@ class CustomerStore:
         details, loan_ids = found
         return {"application_id": application_id, "details": details,
                 "assessments": self.list_assessments(200, application_id=application_id),
-                "loans": [self.get_loan(loan_id) for loan_id in loan_ids]}
+                "loans": [self.get_loan(loan_id) for loan_id in loan_ids],
+                "identity": self.identity(application_id)}

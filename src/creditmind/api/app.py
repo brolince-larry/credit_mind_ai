@@ -20,6 +20,7 @@ from creditmind.api.csv_export import as_csv
 from creditmind.api.customers import add_customer_routes
 from creditmind.api.dashboard import add_dashboard_routes
 from creditmind.api.governance import add_governance_routes
+from creditmind.api.identity import add_identity_routes
 from creditmind.api.lending import add_lending_routes
 from creditmind.api.limits import RateLimiter
 from creditmind.api.mpesa import add_mpesa_routes
@@ -150,7 +151,8 @@ def parse_api_keys(users: str | None, single: str | None) -> dict[str, str]:
 def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth: AuthService | None = None,
                cookie_secure: bool = True, docs: bool = True, notice_settings: dict | None = None,
                reference: dict | None = None, catalogue: Catalogue | None = None, mpesa=None,
-               fairness: dict | None = None, sms=None) -> FastAPI:
+               fairness: dict | None = None, sms=None, id_key: str | None = None,
+               require_id: bool = False) -> FastAPI:
     app = FastAPI(title="CreditMind AI", version="0.5.0", docs_url="/docs" if docs else None,
                   redoc_url=None, openapi_url="/openapi.json" if docs else None)
     # per client address: password checks are expensive and are what gets attacked
@@ -402,7 +404,8 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
                         headers={"Content-Disposition": 'attachment; filename="decision-register.csv"'})
 
     catalogue = catalogue or Catalogue.load(PROJECT_ROOT / "config" / "products.toml")
-    add_lending_routes(app, catalogue, may, audit_store)
+    add_lending_routes(app, catalogue, may, audit_store, require_id)
+    add_identity_routes(app, may, audit_store, id_key)
     add_mpesa_routes(app, mpesa, may, audit_store)
     version = getattr(service, "model_version", "unversioned")
     add_dashboard_routes(app, may, audit_store, version,
@@ -430,12 +433,12 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
 
 
 def load_mpesa_settings(path: Path) -> None:
-    """M-PESA and SMS lines from .env, for running without containers. Real environment variables win."""
+    """M-PESA, SMS and ID-check lines from .env, for running without containers. Real environment variables win."""
     if not path.is_file():
         return
     for line in path.read_text(encoding="utf-8").splitlines():
         name, separator, value = line.partition("=")
-        if separator and name.startswith(("CREDITMIND_MPESA", "CREDITMIND_SMS")) and value.strip():
+        if separator and name.startswith(("CREDITMIND_MPESA", "CREDITMIND_SMS", "CREDITMIND_ID_KEY", "CREDITMIND_REQUIRE_ID")) and value.strip():
             os.environ.setdefault(name.strip(), value.strip())
 
 
@@ -458,4 +461,7 @@ def create_default_app() -> FastAPI:
         catalogue=Catalogue.load(os.environ.get("CREDITMIND_PRODUCTS", PROJECT_ROOT / "config" / "products.toml")),
         mpesa=load_gateway(os.environ),
         sms=load_sms(os.environ),
+        id_key=os.environ.get("CREDITMIND_ID_KEY"),
+        # on unless switched off: money should not leave for someone nobody has identified
+        require_id=os.environ.get("CREDITMIND_REQUIRE_ID", "true").lower() != "false",
     )

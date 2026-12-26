@@ -52,7 +52,7 @@ class Note(Request):
     promised_amount: int | None = Field(None, gt=0, le=MONEY)
 
 
-def add_lending_routes(app: FastAPI, catalogue: Catalogue, may, audit_store) -> None:
+def add_lending_routes(app: FastAPI, catalogue: Catalogue, may, audit_store, require_id: bool = False) -> None:
     signed_in = [Depends(may("view"))]
     officer, finance = may("assess"), may("disburse")
     cashier, collector = may("payments"), may("collect")
@@ -99,6 +99,8 @@ def add_lending_routes(app: FastAPI, catalogue: Catalogue, may, audit_store) -> 
         terms = offer["terms"]
         if terms["catalogue_sha256"] != catalogue.sha256:
             raise HTTPException(409, "Loan products changed since this offer. Make a new one.")
+        if require_id and audit.identity_status(offer["application_id"]) != "verified":
+            raise HTTPException(409, "Verify the customer's ID before disbursing.")
         today = date.today()
         schedule = priced(QuoteRequest(**{k: terms[k] for k in QuoteRequest.model_fields}), today)["schedule"]
         return {"loan_id": audit.disburse(offer_id, user.name, body.agreement_reference,

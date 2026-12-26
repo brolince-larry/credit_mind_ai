@@ -1,6 +1,7 @@
 export interface Me {
   name: string;
   phone: string;
+  verified: boolean;
   loans: { id: string; product_name: string; total: number; paid: number; balance: number; arrears: number; next_due: { due: string; amount: number } | null; status: "active" | "in_arrears" | "closed" }[];
   offers: { id: string; expires_on: string; accepted: boolean; product_name: string; principal: number; deposit: number; instalment: number; frequency: string; months: number; total_repayable: number; interest: number; fee: number }[];
   products: { example: boolean; products: { id: string; name: string; deposit_share: number; min_months: number; max_months: number }[] };

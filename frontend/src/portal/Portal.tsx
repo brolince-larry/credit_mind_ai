@@ -173,6 +173,7 @@ function Home({ api, onSignOut }: { api: PortalApi; onSignOut: () => void }) {
       ) : (
         <>
           <h1>Hello, {me.name.split(" ")[0]}</h1>
+          {!me.verified && <p className="warning">Your ID has not been checked yet. Take it to a loan officer before a loan can be paid out.</p>}
           {tab === "loans" && (me.loans.length === 0 ? <p className="card">You have no loans yet.</p> : me.loans.map((loan) => (
             <section key={loan.id} className="card">
               <div className="line"><h2>{loan.product_name}</h2><span className={`status ${loan.status}`}>{STATE[loan.status]}</span></div>

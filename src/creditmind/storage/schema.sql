@@ -243,6 +243,29 @@ CREATE OR REPLACE TRIGGER offer_acceptances_append_only
     BEFORE UPDATE OR DELETE OR TRUNCATE ON offer_acceptances
     FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();
 
+-- Identity checks by staff. The ID number is kept only as a keyed hash and its last four characters.
+CREATE TABLE IF NOT EXISTS identity_checks (
+    id             bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    created_at     timestamptz NOT NULL DEFAULT now(),
+    checked_by     text        NOT NULL,
+    application_id bigint      NOT NULL,
+    outcome        text        NOT NULL CHECK (outcome IN ('verified', 'rejected')),
+    document       text        NOT NULL CHECK (document IN ('national_id', 'passport')),
+    number_hash    text        NOT NULL,
+    number_last4   text        NOT NULL,
+    full_name      text        NOT NULL,
+    note           text        NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS identity_checks_application ON identity_checks (application_id, id);
+CREATE OR REPLACE TRIGGER identity_checks_append_only
+    BEFORE UPDATE OR DELETE OR TRUNCATE ON identity_checks
+    FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();
+CREATE TABLE IF NOT EXISTS phone_confirmations (
+    phone        text        PRIMARY KEY,
+    confirmed_at timestamptz NOT NULL DEFAULT now(),
+    simulated    boolean     NOT NULL
+);
+
 -- Staff roles (added after the first accounts, so altered in place).
 ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
 ALTER TABLE users ADD CONSTRAINT users_role_check

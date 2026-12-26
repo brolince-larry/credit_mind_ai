@@ -3,6 +3,7 @@ import type { Api, Customer } from "../api";
 import { DECISION_TEXT, money, percent, STATUS_TEXT, when } from "../format";
 import { href } from "../router";
 import { useLoad } from "../useLoad";
+import Identity from "./Identity";
 import { LOAN_TEXT } from "./Loans";
 
 function Details({ api, customer, onSaved }: { api: Api; customer: Customer; onSaved: () => Promise<void> }) {
@@ -69,6 +70,7 @@ export default function CustomerPage({ api, id, canEdit }: { api: Api; id: strin
               : <p>{details ? `${details.full_name}, ${details.phone}` : "No name or phone recorded."}</p>}
             {details && <p className="hint">Last changed by {details.recorded_by}, {when(details.created_at)}. Earlier versions are kept.</p>}
           </section>
+          <Identity api={api} id={id} identity={customer.identity} canCheck={canEdit} hasDetails={!!details} onSaved={reload} />
           <section className="card table-card">
             <h2>Loans</h2>
             {loans.length === 0 ? <p className="empty">No loans yet.</p> : (

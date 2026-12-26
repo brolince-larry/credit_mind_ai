@@ -103,6 +103,7 @@ def add_portal_routes(app: FastAPI, sms, mpesa, catalogue, audit_store, browser_
         phone = number(body.phone)
         if not (one_person(audit, phone) and audit.use_code(phone, body.code)):
             raise HTTPException(401, "That code is wrong or has expired.")
+        audit.confirm_phone(phone, sms.simulated)
         response.set_cookie(COOKIE, audit.start_customer_session(phone), max_age=SESSION_MINUTES * 60,
                             path="/v1/portal", httponly=True, secure=cookie_secure, samesite="strict")
         return {"signed_in": True}
@@ -123,7 +124,9 @@ def add_portal_routes(app: FastAPI, sms, mpesa, catalogue, audit_store, browser_
             loans.append({"id": loan_id, "product_name": loan["terms"]["product_name"],
                           "total": loan["paid"] + loan["balance"],
                           **{k: loan[k] for k in ("paid", "balance", "arrears", "next_due", "status")}})
-        return {"name": who["name"], "phone": service.mask_phone(who["phone"]), "loans": loans,
+        # verified if any of this person's customer records is
+        verified = any(audit.identity_status(x) == "verified" for x in who["ids"])
+        return {"name": who["name"], "phone": service.mask_phone(who["phone"]), "loans": loans, "verified": verified,
                 "offers": offers(audit, who), "products": catalogue.describe(),
                 "mpesa": {"enabled": mpesa is not None, "simulated": bool(mpesa and mpesa.simulated)}}
 

@@ -5,7 +5,7 @@ import { createPortalApi, type Me, type MyLoan } from "./api";
 import Portal from "./Portal";
 
 const me: Me = {
-  name: "Amina Otieno", phone: "2547*****678", mpesa: { enabled: true, simulated: true },
+  name: "Amina Otieno", phone: "2547*****678", verified: false, mpesa: { enabled: true, simulated: true },
   loans: [{ id: "l1", product_name: "Phone", total: 1_989_000, paid: 0, balance: 1_989_000, arrears: 0, next_due: { due: "2026-02-01", amount: 331_400 }, status: "active" }],
   offers: [{ id: "o1", expires_on: "2026-02-01", accepted: false, product_name: "Solar", principal: 500_000, deposit: 0, instalment: 90_000, frequency: "monthly", months: 6, total_repayable: 540_000, interest: 40_000, fee: 0 }],
   products: { example: true, products: [] },
@@ -26,6 +26,7 @@ describe("customer app", () => {
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(api.signIn).toHaveBeenCalledWith("0712345678", "123456");
     expect(await screen.findByText("Hello, Amina")).toBeTruthy();
+    expect(screen.getByText(/ID has not been checked/)).toBeTruthy();
   });
 
   it("pays the next instalment and accepts an offer", async () => {

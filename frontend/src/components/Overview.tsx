@@ -29,7 +29,7 @@ export default function Overview({ api, officer }: { api: Api; officer: boolean 
   return (
     <>
       <div className="page-head">
-        <h1>Overview</h1>
+        <div><h1>Overview</h1><p className="hint">What needs attention today</p></div>
         {officer && <a className="button primary" href={href({ page: "new" })}>Assess an application</a>}
       </div>
       {error && <p role="alert" className="error">{error}</p>}
@@ -44,7 +44,7 @@ export default function Overview({ api, officer }: { api: Api; officer: boolean 
             <a className="card tile" href={href({ page: "queue" })}>
               <span className="figure">{data.awaiting}</span>
               Awaiting a decision
-              <span className="hint">{data.awaiting_review} of them need review</span>
+              <span className="hint">{data.awaiting_review} of them {data.awaiting_review === 1 ? "needs" : "need"} review</span>
             </a>
             <div className="card tile">
               <span className="figure">{data.assessed}</span>

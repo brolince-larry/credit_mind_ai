@@ -42,7 +42,7 @@ export default function ApplicationForm({ onSubmit }: { onSubmit: (a: Applicatio
 
   return (
     <form onSubmit={submit} noValidate>
-      <div className="page-head"><h1>New assessment</h1></div>
+      <div className="page-head"><div><h1>New assessment</h1><p className="hint">A score and policy checks to support your decision</p></div></div>
       <section className="card">
         <label className="file">
           Load a full application (JSON file)

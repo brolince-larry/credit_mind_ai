@@ -143,7 +143,7 @@ function TwoStepCard({ api, user, onChange }: { api: Api; user: User; onChange: 
 export default function AccountPage({ api, user, onChange }: { api: Api; user: User; onChange: (user: User) => void }) {
   return (
     <div className="account-forms">
-      <div className="page-head"><h1>Account security</h1></div>
+      <div className="page-head"><div><h1>Account security</h1><p className="hint">Protect your sign-in</p></div></div>
       <TwoStepCard api={api} user={user} onChange={onChange} />
       <PasswordCard api={api} />
     </div>

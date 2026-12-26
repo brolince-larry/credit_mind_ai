@@ -32,7 +32,7 @@ export default function Queue({ api, initial = "awaiting" }: { api: Api; initial
 
   return (
     <>
-      <div className="page-head"><h1>Work queue</h1></div>
+      <div className="page-head"><div><h1>Work queue</h1><p className="hint">Applications and their decisions</p></div></div>
       <div className="toolbar">
         <div className="tabs">{tab("awaiting", "Awaiting decision")}{tab("review", "Review requested")}{tab("all", "All assessments")}</div>
         <form onSubmit={find} role="search">
@@ -61,7 +61,7 @@ export default function Queue({ api, initial = "awaiting" }: { api: Api; initial
                     <td><a href={href({ page: "assessment", id: row.id })}>{row.application_id}</a></td>
                     <td><span className={`status ${row.status}`}>{STATUS_TEXT[row.status]}</span></td>
                     <td className="num">{row.probability === null ? "no score" : percent(row.probability)}</td>
-                    <td>{row.decision ? DECISION_TEXT[row.decision] : <span className="hint">Awaiting</span>}</td>
+                    <td>{row.decision ? <span className={`status ${row.decision}`}>{DECISION_TEXT[row.decision]}</span> : <span className="hint">Awaiting</span>}</td>
                     <td>{when(row.created_at)}</td>
                     <td>{row.created_by}</td>
                   </tr>

@@ -15,7 +15,7 @@ export default function Loans({ api, canReconcile }: { api: Api; canReconcile: b
 
   return (
     <>
-      <div className="page-head"><h1>Loans</h1></div>
+      <div className="page-head"><div><h1>Loans</h1><p className="hint">Balances, arrears and offers waiting to be paid out</p></div></div>
       {error && <p role="alert" className="error">{error}</p>}
       {totals && (
         <div className="tiles">
@@ -60,7 +60,7 @@ export default function Loans({ api, canReconcile }: { api: Api; canReconcile: b
                   <tr key={loan.id}>
                     <td><a href={href({ page: "loan", id: loan.id })}>{loan.application_id}</a></td>
                     <td>{loan.terms.product_name}</td>
-                    <td>{LOAN_TEXT[loan.status]}</td>
+                    <td><span className={`status ${loan.status}`}>{LOAN_TEXT[loan.status]}</span></td>
                     <td className="num">{loan.days_overdue}</td>
                     <td className="num">{money(loan.arrears)}</td>
                     <td className="num">{money(loan.balance)}</td>

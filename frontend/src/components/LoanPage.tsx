@@ -61,7 +61,7 @@ export default function LoanPage({ api, id, canPay, canNote }: Props) {
         <>
           <div className="page-head">
             <h1>Loan for applicant {loan.application_id}</h1>
-            <span className={`status ${loan.status === "in_arrears" ? "needs_review" : ""}`}>{LOAN_TEXT[loan.status]}</span>
+            <span className={`status ${loan.status}`}>{LOAN_TEXT[loan.status]}</span>
           </div>
           <div className="two">
             <section className="card">

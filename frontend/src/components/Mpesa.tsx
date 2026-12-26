@@ -66,7 +66,7 @@ export default function MpesaPanel({ api, loanId, requests, simulated, canSend, 
                 <td>{when(r.created_at)}</td>
                 <td>{r.phone}</td>
                 <td className="num">{money(r.amount)}</td>
-                <td>{STATUS[r.status]}</td>
+                <td><span className={`status ${r.status}`}>{STATUS[r.status]}</span></td>
                 <td>
                   {r.status !== "paid" && r.status !== "failed" && (
                     <>

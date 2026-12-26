@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { ApiError, type Api, type User } from "../api";
+import Icon, { Brand } from "./Icon";
 
 export default function SignIn({ api, onSignedIn }: { api: Api; onSignedIn: (user: User) => void }) {
   const [username, setUsername] = useState("");
@@ -24,8 +25,15 @@ export default function SignIn({ api, onSignedIn }: { api: Api; onSignedIn: (use
 
   return (
     <main className="signin">
-    <p className="brand">CreditMind<span> AI</span></p>
-    <p className="hint">Explainable credit-risk decision support</p>
+    <section className="pitch">
+      <Brand />
+      <h2>Lending decisions you can explain.</h2>
+      <ul>
+        {["Risk scores with the reasons behind them", "Offers, repayments and arrears in one place", "Every action recorded under a name"]
+          .map((text) => <li key={text}><Icon name="check" />{text}</li>)}
+      </ul>
+    </section>
+    <div className="panel">
     <form className="card" onSubmit={submit}>
       <h1>Sign in</h1>
       <label>
@@ -48,6 +56,7 @@ export default function SignIn({ api, onSignedIn }: { api: Api; onSignedIn: (use
       <button type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
       <p className="hint">Forgotten your password? Ask your administrator to reset it.</p>
     </form>
+    </div>
     </main>
   );
 }

@@ -17,7 +17,7 @@ function Drift({ data, days }: { data: MonitoringData["drift"]; days: number }) 
   return (
     <>
       <p>
-        <span className={`status ${data.status === "stable" ? "" : "needs_review"}`}>{STATUS[data.status]}</span>{" "}
+        <span className={`status ${data.status === "not_enough_data" ? "watch" : data.status}`}>{STATUS[data.status]}</span>{" "}
         {data.records} applications assessed in the last {days} days
       </p>
       {data.status === "not_enough_data" ? (
@@ -47,7 +47,7 @@ export default function Monitoring({ api }: { api: Api }) {
   return (
     <>
       <div className="page-head">
-        <h1>Monitoring</h1>
+        <div><h1>Monitoring</h1><p className="hint">Whether the model still fits the people applying</p></div>
         <a className="button" href="/v1/register.csv" download>Download decision register</a>
       </div>
       {error && <p role="alert" className="error">{error}</p>}

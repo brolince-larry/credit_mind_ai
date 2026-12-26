@@ -1,0 +1,24 @@
+"""The dashboard, and the counts shown beside the menu."""
+from datetime import date
+
+from fastapi import Depends, FastAPI, Query
+
+from creditmind.lending.dashboard import dashboard
+
+
+def add_dashboard_routes(app: FastAPI, may, audit_store, model: str, mpesa_mode: str) -> None:
+    signed_in = [Depends(may("view"))]
+
+    @app.get("/v1/dashboard", dependencies=signed_in)
+    def figures(days: int = Query(30, ge=7, le=365), audit=Depends(audit_store)):
+        payments, income = audit.money_movements()
+        result = dashboard(audit.dashboard_assessments(2 * days), audit.list_loans(), payments, income, days,
+                           date.today())
+        # only what this request really checked: it reached the database to get here
+        return result | {"system": {"model_version": model, "mpesa": mpesa_mode}}
+
+    @app.get("/v1/badges", dependencies=signed_in)
+    def badges(audit=Depends(audit_store)):
+        counts = audit.overview(30)
+        return {"awaiting": counts["awaiting"], "reviews": counts["open_reviews"],
+                "overdue": sum(x["status"] == "in_arrears" for x in audit.list_loans())}

@@ -10,6 +10,8 @@ import AssessmentView from "./components/AssessmentView";
 import LoanOffer from "./components/LoanOffer";
 import CustomerPage from "./components/CustomerPage";
 import Customers from "./components/Customers";
+import Dashboard from "./components/Dashboard";
+import Collections from "./components/Collections";
 import LoanPage from "./components/LoanPage";
 import { Receipt, Statement } from "./components/Documents";
 import Reports from "./components/Reports";
@@ -81,6 +83,14 @@ describe("server errors", () => {
   });
 });
 
+const kpi = { value: 3, change: 0.5, series: [0, 1, 2] };
+const dashboardData = {
+  days: 30, kpis: { applications: kpi, approved: kpi, disbursed: { ...kpi, value: 500_000 }, at_risk: kpi },
+  trend: [{ month: "2026-03", yield: 0.18, par30: 0.04 }], risk: { low: 3, medium: 0, high: 1 },
+  factors: [{ label: "Credit to income", contribution: 0.34, share: 0.5 }], recent: [],
+  system: { model_version: "m@1", mpesa: "off" as const },
+};
+
 const overview = {
   days: 30, awaiting: 4, awaiting_review: 3, open_reviews: 0, assessed: 8, needs_review: 2, approve: 1, decline: 1,
   refer: 0, under_5: 3, from_5: 1, from_10: 1, from_20: 3, no_score: 0,
@@ -98,6 +108,8 @@ describe("signed in", () => {
     const all: Record<string, [number, unknown]> = {
       "GET /v1/session": [200, { username: "audrey", role, two_step: false, permissions: role === "officer" ? ["assess", "view"] : ["view"] }],
       "GET /v1/overview": [200, overview],
+      "GET /v1/dashboard?days=30": [200, dashboardData],
+      "GET /v1/badges": [200, { awaiting: 4, reviews: 0, overdue: 0 }],
       ...routes,
     };
     vi.stubGlobal("fetch", vi.fn(async (path: string, init: RequestInit) => {
@@ -109,13 +121,12 @@ describe("signed in", () => {
   };
   const awaiting = "GET /v1/assessments?limit=25&awaiting=true";
 
-  it("opens on an overview of the work", async () => {
+  it("opens on a dashboard of the work", async () => {
     serve("officer");
     render(<App />);
-    expect(await screen.findByText("Awaiting a decision")).toBeTruthy();
-    expect(screen.getByText("3 of them need review")).toBeTruthy();
-    expect(screen.getByText("25%")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Assess an application" })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "4 awaiting a decision" })).toBeTruthy();
+    expect((await screen.findAllByRole("link", { name: "New application" })).length).toBe(2); // menu and quick action
+    expect(screen.getByLabelText("4 waiting")).toBeTruthy(); // beside the menu
   });
 
   it("offers an auditor no way to assess, even by address", async () => {
@@ -123,8 +134,7 @@ describe("signed in", () => {
     window.location.hash = "#/new";
     render(<App />);
     expect(await screen.findByText("Auditor, read only")).toBeTruthy();
-    expect(screen.queryByText("New assessment")).toBeNull();
-    expect(screen.queryByText("Assess an application")).toBeNull();
+    expect(screen.queryByText("New application")).toBeNull();
   });
 
   it("lists what is waiting and can search", async () => {
@@ -168,7 +178,7 @@ describe("account security", () => {
   // each call takes the next answer
   const answers = (...replies: [number, unknown][]) => {
     const fetch = vi.fn(async (_path: string, _init: RequestInit) => {
-      const [status, body] = replies.shift()!;
+      const [status, body] = replies.shift() ?? [500, {}]; // the dashboard's own calls
       return { ok: status < 300, status, json: async () => body };
     });
     vi.stubGlobal("fetch", fetch);
@@ -180,7 +190,7 @@ describe("account security", () => {
     const fetch = answers(
       [401, { detail: "Sign in." }],
       [401, { detail: "Enter the code.", code_required: true }],
-      [200, user], [200, overview]);
+      [200, user]);
     render(<App />);
     await userEvent.type(await screen.findByLabelText("Name"), "alice");
     await userEvent.type(screen.getByLabelText("Password"), "correct horse battery");
@@ -188,7 +198,7 @@ describe("account security", () => {
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await userEvent.type(await screen.findByLabelText(/authenticator/), "123456");
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(await screen.findByText("Awaiting a decision")).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeTruthy();
     expect(JSON.parse(fetch.mock.calls[2][1].body as string).code).toBe("123456");
   });
 
@@ -373,7 +383,7 @@ describe("staff roles", () => {
     render(<App />);
     expect(await screen.findByText("Finance officer")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Disable" })).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "Loans" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Loan accounts" })).toBeNull();
   });
 
   it("does not offer to disable yourself", async () => {
@@ -498,5 +508,37 @@ describe("documents and reports", () => {
     await userEvent.type(screen.getByLabelText("From"), "2026-02-01");
     await userEvent.click(screen.getByRole("button", { name: "Show period" }));
     expect(api.portfolio).toHaveBeenLastCalledWith("2026-02-01", "");
+  });
+});
+
+describe("collections", () => {
+  const item = { loan_id: "l1", application_id: 7, full_name: "Amina Otieno", phone: "254712345678", product_name: "Phone", days_overdue: 12, arrears: 331_400, balance: 900_000, state: "broken_promise" as const, disputed: false, promise: { promised_on: "2026-03-01", amount: 100_000, status: "broken" as const }, last_note: null };
+  const queue = { items: [item, { ...item, loan_id: "l2", full_name: "Brian Kip", phone: "2547*****999", state: "not_contacted" as const, promise: null }], arrears: 662_800, counts: { broken_promise: 1, not_contacted: 1, follow_up: 0, promised: 0 } };
+
+  it("shows who to call and filters by state", async () => {
+    const api = createApi();
+    api.collections = vi.fn().mockResolvedValue(queue);
+    render(<Collections api={api} />);
+    expect((await screen.findByRole("link", { name: "+254712345678" })).getAttribute("href")).toBe("tel:+254712345678");
+    expect(screen.queryByRole("link", { name: /\*/ })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Not contacted (1)" }));
+    expect(screen.queryByText("Amina Otieno")).toBeNull();
+    expect(screen.getByText("Brian Kip")).toBeTruthy();
+  });
+});
+
+describe("dashboard", () => {
+  it("shows real figures and says whether a change is good", async () => {
+    const api = createApi();
+    api.dashboard = vi.fn().mockResolvedValue(dashboardData);
+    api.overview = vi.fn().mockResolvedValue(overview);
+    render(<Dashboard api={api} name="Ann" officer={false} />);
+    expect(await screen.findByText("KSh 5,000.00")).toBeTruthy();
+    expect(screen.getByRole("img", { name: "25.0% high risk" })).toBeTruthy();
+    expect(screen.getAllByText(/50.0% better/)).toHaveLength(3);
+    expect(screen.getByText(/50.0% worse/)).toBeTruthy(); // more loans in arrears
+    expect(screen.queryByRole("link", { name: "New application" })).toBeNull();
+    await userEvent.selectOptions(screen.getByLabelText("Period"), "90");
+    expect(api.dashboard).toHaveBeenLastCalledWith(90);
   });
 });

@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
-import { createApi, type Permission, type User } from "./api";
+import { createApi, type Badges, type Permission, type User } from "./api";
 import AccountPage from "./components/AccountPage";
 import ApplicationForm from "./components/ApplicationForm";
 import AssessmentPage from "./components/AssessmentPage";
+import Collections from "./components/Collections";
 import CustomerPage from "./components/CustomerPage";
 import Customers from "./components/Customers";
+import Dashboard from "./components/Dashboard";
 import { Receipt, Statement } from "./components/Documents";
 import LoanPage from "./components/LoanPage";
 import Loans from "./components/Loans";
 import Monitoring from "./components/Monitoring";
-import Overview from "./components/Overview";
 import Queue from "./components/Queue";
 import Reports from "./components/Reports";
 import Shell from "./components/Shell";
@@ -22,11 +23,16 @@ export default function App() {
   const [user, setUser] = useState<User | null | undefined>(undefined);
   const [error, setError] = useState("");
   const route = useRoute();
+  const [badges, setBadges] = useState<Badges>();
+  // typed in the top bar; kept here so names never appear in an address
+  const [search, setSearch] = useState({ text: "", count: 0 });
 
   // leave no address behind, so the next person at this computer starts at the overview
   const clear = () => {
     setUser(null);
     setError("");
+    setSearch({ text: "", count: 0 });
+    setBadges(undefined);
     window.location.hash = "";
   };
   const api = useMemo(() => createApi(clear), []);
@@ -34,6 +40,11 @@ export default function App() {
   useEffect(() => {
     api.session().then(setUser, () => setUser(null));
   }, [api]);
+
+  const viewer = !!user?.permissions.includes("view");
+  useEffect(() => { // counts beside the menu, refreshed on each page change
+    if (viewer) api.badges().then(setBadges, () => setBadges(undefined));
+  }, [api, viewer, route.page]);
 
   async function signOut() {
     try {
@@ -49,14 +60,15 @@ export default function App() {
 
   const can = (permission: Permission) => user.permissions.includes(permission);
   return (
-    <Shell user={user} route={route} onSignOut={signOut}>
+    <Shell user={user} route={route} onSignOut={signOut} badges={badges}
+      onSearch={(text) => { setSearch({ text, count: search.count + 1 }); go({ page: "customers" }); }}>
       {error && <p role="alert" className="error">{error}</p>}
       {route.page === "account" ? (
         <AccountPage api={api} user={user} onChange={setUser} />
       ) : !can("view") ? (
         can("staff") ? <Staff api={api} me={user.username} /> : <p>Your account has no pages.</p>
       ) : route.page === "customers" ? (
-        <Customers api={api} />
+        <Customers key={search.count} api={api} initial={search.text} />
       ) : route.page === "customer" ? (
         <CustomerPage key={route.id} api={api} id={route.id} canEdit={can("assess")} />
       ) : route.page === "loans" ? (
@@ -67,6 +79,8 @@ export default function App() {
         <Receipt key={route.id} api={api} id={route.id} />
       ) : route.page === "statement" ? (
         <Statement key={route.id} api={api} id={route.id} />
+      ) : route.page === "collections" ? (
+        <Collections api={api} />
       ) : route.page === "reports" ? (
         <Reports api={api} />
       ) : route.page === "monitoring" ? (
@@ -81,7 +95,7 @@ export default function App() {
           go({ page: "assessment", id: assessment_id });
         }} />
       ) : (
-        <Overview api={api} officer={can("assess")} />
+        <Dashboard api={api} name={user.username} officer={can("assess")} />
       )}
     </Shell>
   );

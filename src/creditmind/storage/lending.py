@@ -179,11 +179,36 @@ class LendingStore:
 
         return self._run(work)
 
-    def add_loan_note(self, loan_id: UUID, actor: str, kind: str, note: str, promised_on: date | None) -> bool:
+    def add_loan_note(self, loan_id: UUID, actor: str, kind: str, note: str, promised_on: date | None,
+                      promised_amount: int | None = None) -> bool:
         return bool(self._run(lambda c: c.execute(
-            """INSERT INTO loan_notes (loan_id, recorded_by, kind, note, promised_on)
-               SELECT id, %s, %s, %s, %s FROM loans WHERE id = %s RETURNING 1""",
-            (actor, kind, note, promised_on, loan_id)).fetchone()))
+            """INSERT INTO loan_notes (loan_id, recorded_by, kind, note, promised_on, promised_amount)
+               SELECT id, %s, %s, %s, %s, %s FROM loans WHERE id = %s RETURNING 1""",
+            (actor, kind, note, promised_on, promised_amount, loan_id)).fetchone()))
+
+    def loans_in_arrears(self) -> list[dict]:
+        """Overdue loans with their payments, notes and customer, for the collections queue."""
+        loans = [loan for loan in self.list_loans() if loan["status"] == "in_arrears"]
+        ids = [loan["id"] for loan in loans]
+
+        def work(c):
+            return (
+                c.execute("""SELECT p.*, EXISTS (SELECT 1 FROM payments r WHERE r.reverses = p.id) AS reversed
+                             FROM payments p WHERE loan_id = ANY(%s) ORDER BY created_at""", (ids,)).fetchall(),
+                c.execute("SELECT * FROM loan_notes WHERE loan_id = ANY(%s) ORDER BY id", (ids,)).fetchall(),
+                c.execute("""SELECT DISTINCT ON (application_id) application_id, full_name, phone
+                             FROM customer_details WHERE application_id = ANY(%s)
+                             ORDER BY application_id, id DESC""",
+                          ([loan["application_id"] for loan in loans],)).fetchall())
+
+        payments, notes, people = self._run(work)
+        people = {row["application_id"]: row for row in people}
+        for loan in loans:
+            person = people.get(loan["application_id"], {})
+            loan |= {"full_name": person.get("full_name"), "phone": person.get("phone"),
+                     "payments": [p for p in payments if p["loan_id"] == loan["id"]],
+                     "notes": [n for n in notes if n["loan_id"] == loan["id"]]}
+        return loans
 
     def list_loans(self) -> list[dict]:
         """Every loan with where it stands, most overdue first."""
@@ -218,7 +243,7 @@ class LendingStore:
     def money_movements(self) -> tuple[list[dict], list[dict]]:
         """Every payment, and every ledger entry on an income account, for reports."""
         def work(c):
-            return (c.execute("SELECT amount, created_at FROM payments").fetchall(),
+            return (c.execute("SELECT loan_id, amount, created_at FROM payments").fetchall(),
                     c.execute("""SELECT account, amount, created_at FROM ledger_entries
                                  WHERE account IN ('interest_income', 'fee_income')""").fetchall())
 

@@ -15,7 +15,7 @@ export default function LoanPage({ api, id, canPay, canNote }: Props) {
   const { data: loan, error, reload } = useLoad(() => api.loan(id), id);
   const { data: mpesa } = useLoad(api.mpesa, "mpesa");
   const [payment, setPayment] = useState({ amount: "", reference: "" });
-  const [note, setNote] = useState({ kind: "contact" as LoanNote["kind"], note: "", promised_on: "" });
+  const [note, setNote] = useState({ kind: "contact" as LoanNote["kind"], note: "", promised_on: "", amount: "" });
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -43,8 +43,9 @@ export default function LoanPage({ api, id, canPay, canNote }: Props) {
   function addNote(event: FormEvent) {
     event.preventDefault();
     void attempt(async () => {
-      await api.addLoanNote(id, note.kind, note.note.trim(), note.kind === "promise" ? note.promised_on : null);
-      setNote({ ...note, note: "", promised_on: "" });
+      const promise = note.kind === "promise";
+      await api.addLoanNote(id, note.kind, note.note.trim(), promise ? note.promised_on : null, promise ? toCents(note.amount) : null);
+      setNote({ ...note, note: "", promised_on: "", amount: "" });
     });
   }
 
@@ -137,7 +138,7 @@ export default function LoanPage({ api, id, canPay, canNote }: Props) {
             {loan.notes.map((n) => (
               <p key={n.id}>
                 <strong>{NOTE_TEXT[n.kind]}</strong> {when(n.created_at)}, {n.recorded_by}: {n.note}
-                {n.promised_on && ` (promised by ${n.promised_on})`}
+                {n.promised_on && ` (promised ${n.promised_amount ? `${money(n.promised_amount)} ` : ""}by ${n.promised_on})`}
               </p>
             ))}
             {canNote && (
@@ -147,7 +148,12 @@ export default function LoanPage({ api, id, canPay, canNote }: Props) {
                     {Object.entries(NOTE_TEXT).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
                   </select>
                 </label>
-                {note.kind === "promise" && <label>Promised date<input type="date" required value={note.promised_on} onChange={(e) => setNote({ ...note, promised_on: e.target.value })} /></label>}
+                {note.kind === "promise" && (
+                  <>
+                    <label>Promised amount (KSh)<input type="number" min="0.01" step="0.01" required value={note.amount} onChange={(e) => setNote({ ...note, amount: e.target.value })} /></label>
+                    <label>Promised date<input type="date" required value={note.promised_on} onChange={(e) => setNote({ ...note, promised_on: e.target.value })} /></label>
+                  </>
+                )}
                 <label>Note<textarea rows={2} maxLength={2000} required value={note.note} onChange={(e) => setNote({ ...note, note: e.target.value })} /></label>
                 <button type="submit" disabled={busy}>Add note</button>
               </form>

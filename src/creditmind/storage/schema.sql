@@ -218,6 +218,8 @@ CREATE OR REPLACE TRIGGER loan_notes_append_only
     BEFORE UPDATE OR DELETE OR TRUNCATE ON loan_notes
     FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();
 
+ALTER TABLE loan_notes ADD COLUMN IF NOT EXISTS promised_amount bigint CHECK (promised_amount > 0);
+
 -- Staff roles (added after the first accounts, so altered in place).
 ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
 ALTER TABLE users ADD CONSTRAINT users_role_check

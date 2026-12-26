@@ -6,8 +6,10 @@ from uuid import UUID
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from creditmind.lending import book
+from creditmind.auth.roles import permissions_of
+from creditmind.lending import book, collections
 from creditmind.lending.products import Catalogue, affordability, quote
+from creditmind.mpesa.service import mask_phone
 
 MONEY = 10**12  # cents; a sanity bound
 
@@ -47,6 +49,7 @@ class Note(Request):
     kind: Literal["contact", "promise", "dispute"]
     note: str = Field(min_length=1, max_length=2000)
     promised_on: date | None = None
+    promised_amount: int | None = Field(None, gt=0, le=MONEY)
 
 
 def add_lending_routes(app: FastAPI, catalogue: Catalogue, may, audit_store) -> None:
@@ -105,6 +108,14 @@ def add_lending_routes(app: FastAPI, catalogue: Catalogue, may, audit_store) -> 
     def waiting(audit=Depends(audit_store)):
         return audit.pending_offers()
 
+    @app.get("/v1/collections")
+    def collections_queue(user=Depends(may("view")), audit=Depends(audit_store)):
+        result = collections.queue(audit.loans_in_arrears(), date.today())
+        if "collect" not in permissions_of(user.role):  # only those who make the calls see whole numbers
+            for item in result["items"]:
+                item["phone"] = item["phone"] and mask_phone(item["phone"])
+        return result
+
     @app.get("/v1/loans", dependencies=signed_in)
     def loans(arrears: bool = False, audit=Depends(audit_store)):
         everything = audit.list_loans()
@@ -129,8 +140,12 @@ def add_lending_routes(app: FastAPI, catalogue: Catalogue, may, audit_store) -> 
 
     @app.post("/v1/loans/{loan_id}/notes", status_code=201)
     def note(loan_id: UUID, body: Note, user=Depends(collector), audit=Depends(audit_store)):
-        if body.kind == "promise" and body.promised_on is None:
-            raise HTTPException(400, "A promise to pay needs a date.")
-        if not audit.add_loan_note(loan_id, user.name, body.kind, body.note, body.promised_on):
+        promise = body.kind == "promise"
+        if promise and (body.promised_on is None or body.promised_amount is None):
+            raise HTTPException(400, "A promise to pay needs a date and an amount.")
+        if promise and body.promised_on < date.today():
+            raise HTTPException(400, "The promised date has already passed.")
+        if not audit.add_loan_note(loan_id, user.name, body.kind, body.note, body.promised_on if promise else None,
+                                   body.promised_amount if promise else None):
             raise HTTPException(404, "No such loan.")
         return {"recorded": True}

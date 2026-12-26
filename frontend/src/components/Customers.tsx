@@ -4,9 +4,9 @@ import { when } from "../format";
 import { href } from "../router";
 import { useLoad } from "../useLoad";
 
-export default function Customers({ api }: { api: Api }) {
-  const [typed, setTyped] = useState("");
-  const [search, setSearch] = useState("");
+export default function Customers({ api, initial = "" }: { api: Api; initial?: string }) {
+  const [typed, setTyped] = useState(initial);
+  const [search, setSearch] = useState(initial);
   const { data: rows, error, loading } = useLoad(() => api.findCustomers(search), search);
 
   function find(event: FormEvent) {

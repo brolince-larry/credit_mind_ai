@@ -380,6 +380,22 @@ class PostgresStore(LendingStore, MpesaStore, CustomerStore):
             (days,),
         ).fetchone())
 
+    def dashboard_assessments(self, days: int) -> list[dict]:
+        """The latest assessment of each application in the period, newest first, with what the dashboard shows."""
+        return self._run(lambda c: c.execute(
+            """SELECT * FROM (
+                   SELECT DISTINCT ON (a.application_id) a.id, a.application_id, a.created_at, a.status,
+                          (a.result -> 'model' ->> 'probability_of_default')::float AS probability,
+                          a.result -> 'explanation' -> 'increases_risk' AS factors,
+                          (a.inputs ->> 'AMT_CREDIT')::float AS amount,
+                          (SELECT d.decision FROM decisions d WHERE d.assessment_id = a.id
+                           ORDER BY d.id DESC LIMIT 1) AS decision,
+                          (SELECT full_name FROM customer_details x WHERE x.application_id = a.application_id
+                           ORDER BY x.id DESC LIMIT 1) AS full_name
+                   FROM assessments a WHERE a.created_at >= now() - make_interval(days => %s)
+                   ORDER BY a.application_id, a.created_at DESC) latest
+               ORDER BY created_at DESC""", (days,)).fetchall())
+
     def monitoring_records(self, model_version: str, days: int) -> list[dict]:
         """The latest assessment of each application, so retries do not count twice."""
         return self._run(lambda c: c.execute(

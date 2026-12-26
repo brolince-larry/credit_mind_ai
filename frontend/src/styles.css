@@ -132,9 +132,9 @@ td a:hover { text-decoration: underline; }
 .status { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; padding: 3px 10px;
   border-radius: 999px; white-space: nowrap; background: var(--soft); color: var(--accent); }
 .status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.status.needs_review, .status.watch, .status.waiting, .status.unconfirmed, .status.locked { background: var(--warn-soft); color: var(--warn); }
+.status.not_contacted, .status.needs_review, .status.watch, .status.waiting, .status.unconfirmed, .status.locked { background: var(--warn-soft); color: var(--warn); }
 .status.no_policy_issues, .status.approve, .status.closed, .status.paid, .status.stable, .status.enabled { background: var(--good-soft); color: var(--good); }
-.status.decline, .status.in_arrears, .status.investigate, .status.needs_attention, .status.disabled { background: var(--bad-soft); color: var(--bad); }
+.status.broken_promise, .status.decline, .status.in_arrears, .status.investigate, .status.needs_attention, .status.disabled { background: var(--bad-soft); color: var(--bad); }
 .status.failed { background: var(--sunken); color: var(--muted); }
 .warning, .error, .success { padding: 10px 14px; border-radius: 8px; border-left: 4px solid; }
 .warning { background: var(--warn-soft); border-color: var(--flag); }
@@ -260,3 +260,75 @@ td .receipt { margin-right: 10px; }
   main { padding: 16px 12px; }
   h1 { font-size: 20px; }
 }
+
+/* top bar, menu counts and the dashboard */
+.topbar { display: flex; align-items: center; gap: 14px; margin-bottom: 20px; }
+.topbar form { flex: 1; min-width: 0; }
+.topbar input:not([type="radio"]):not([type="file"]) { max-width: 440px; margin: 0; }
+.bell { position: relative; display: grid; place-items: center; width: 36px; height: 36px; color: var(--ink); }
+.bell .badge { position: absolute; top: 0; right: 0; }
+.badge { display: inline-grid; place-items: center; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 10px;
+  background: #c5303c; color: #fff; font-size: 11.5px; font-weight: 700; }
+nav .badge { margin-left: auto; }
+select.period { width: auto !important; margin: 0 !important; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 18px; }
+.kpi { position: relative; display: flex; flex-direction: column; padding: 16px 16px 46px; border-radius: var(--radius);
+  color: #fff; text-decoration: none; overflow: hidden; box-shadow: var(--shadow); }
+.kpi.blue { background: linear-gradient(135deg, #1769aa, #12568c); }
+.kpi.green { background: linear-gradient(135deg, #0e7a58, #0a5c42); }
+.kpi.purple { background: linear-gradient(135deg, #6246c4, #48319a); }
+.kpi.orange { background: linear-gradient(135deg, #b45309, #8f4207); }
+.kpi strong { font-size: 25px; line-height: 1.3; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.kpi-title { font-weight: 600; padding-right: 36px; }
+.kpi-change { font-size: 12.5px; }
+.kpi-icon { position: absolute; top: 14px; right: 14px; }
+.kpi-icon .icon { width: 24px; height: 24px; }
+.kpi svg:not(.icon) { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 40px; }
+.board { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.5fr) minmax(0, 1fr); gap: 0 18px; }
+@media (max-width: 1100px) { .board { grid-template-columns: minmax(0, 1fr); } }
+.axis.lines { height: 196px; }
+.plot-lines { flex: 1; min-width: 0; }
+.plot-lines svg { display: block; overflow: visible; }
+.plot-lines .rule { stroke: var(--line); }
+.plot-lines .join { stroke-width: 2; }
+.plot-lines .first .join { stroke: var(--first); }
+.plot-lines .second .join { stroke: var(--second); }
+.plot-lines .first circle { fill: var(--first); }
+.plot-lines .second circle { fill: var(--second); }
+.plot-lines circle { stroke: var(--surface); stroke-width: 2; }
+.months { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); margin-top: 6px; }
+.risk { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; }
+.donut { width: 150px; height: 150px; flex: none; }
+.donut circle { fill: none; stroke-width: 6; }
+.donut circle.low { stroke: #16a477; }
+.donut circle.medium { stroke: #e0a100; }
+.donut circle.high { stroke: #dc3c3d; }
+.donut-figure { fill: var(--ink); font-size: 6.5px; font-weight: 700; text-anchor: middle; }
+.donut-label { fill: var(--muted); font-size: 3.2px; text-anchor: middle; }
+.risk ul { list-style: none; padding: 0; margin: 0; flex: 1; min-width: 150px; }
+.risk li { display: grid; grid-template-columns: 12px 1fr auto; align-items: center; column-gap: 8px; margin-bottom: 10px; }
+.risk li .hint { grid-column: 2; grid-row: 2; }
+.risk li strong { grid-column: 3; grid-row: 1; }
+.dot { width: 10px; height: 10px; border-radius: 50%; }
+.dot.low { background: #16a477; }
+.dot.medium { background: #e0a100; }
+.dot.high { background: #dc3c3d; }
+.counts dd.ok { color: var(--good); }
+.model { overflow-wrap: anywhere; }
+.board.lower { grid-template-columns: minmax(0, 2fr) minmax(0, 1.25fr) minmax(0, .85fr); }
+@media (max-width: 1100px) { .board.lower { grid-template-columns: minmax(0, 1fr); } }
+.recent th, .recent td { padding: 9px 6px; }
+.recent td { white-space: nowrap; }
+.recent .status { white-space: normal; }
+.factor-bars { list-style: none; padding: 0; margin: 0 0 12px; }
+.factor-bars li { display: grid; grid-template-columns: minmax(0, 1fr) 90px 36px; align-items: center; gap: 10px; margin-bottom: 10px; }
+.factor-bars .track { height: 9px; background: var(--sunken); }
+.factor-bars .bar { background: var(--down); }
+.insight { background: var(--soft); border-radius: 8px; padding: 10px 12px; margin: 0; }
+.quick { display: flex; flex-direction: column; gap: 8px; }
+.quick .button { justify-content: flex-start; margin: 0; }
+.button.blue { background: #1769aa; border-color: #1769aa; color: #fff; }
+.button.green { background: #0e7a58; border-color: #0e7a58; color: #fff; }
+.button.purple { background: #6246c4; border-color: #6246c4; color: #fff; }
+.trend .legend, .trend .chart { --first: #1769aa; --second: #c2660c; }
+@media (prefers-color-scheme: dark) { .trend .legend, .trend .chart { --first: #3987e5; --second: #c98a10; } }

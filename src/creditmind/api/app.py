@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from creditmind.api.csv_export import as_csv
 from creditmind.api.customers import add_customer_routes
+from creditmind.api.dashboard import add_dashboard_routes
 from creditmind.api.lending import add_lending_routes
 from creditmind.api.limits import RateLimiter
 from creditmind.api.mpesa import add_mpesa_routes
@@ -398,6 +399,8 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
     catalogue = catalogue or Catalogue.load(PROJECT_ROOT / "config" / "products.toml")
     add_lending_routes(app, catalogue, may, audit_store)
     add_mpesa_routes(app, mpesa, may, audit_store)
+    add_dashboard_routes(app, may, audit_store, getattr(service, "model_version", "unversioned"),
+                         "off" if mpesa is None else "simulator" if mpesa.simulated else "on")
     add_customer_routes(app, may, audit_store)
     add_report_routes(app, may, audit_store, notice_settings)
 

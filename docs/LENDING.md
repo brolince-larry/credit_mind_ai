@@ -47,3 +47,16 @@ All three are worked out from the schedule and payment records each time they ar
 - **Loan book CSV**: one row per loan, amounts in shillings, without names or phone numbers.
 
 Print from the browser, or choose "Save as PDF" in the print window. The lender name and contact come from [config/notice.toml](../config/notice.toml); documents say "Example only" until you set `example = false`.
+
+## Collections queue
+
+Overdue loans, worked in this order, the longest overdue first within each group:
+
+1. **Broken promise**: the promised date passed and less than the promised amount arrived between the promise and that date. Reversed payments do not count.
+2. **Not contacted**: no contact or promise note since the oldest unpaid instalment fell due.
+3. **Follow up**: contacted, with no promise still running.
+4. **Promised**: the promised date has not passed.
+
+A promise needs an amount and a date of today or later. Only collections officers see whole phone numbers in the queue.
+
+An existing database needs the new column: run `python scripts/init_database.py` as its owner.

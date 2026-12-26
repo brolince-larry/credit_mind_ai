@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import type { Permission, User } from "../api";
+import { useState, type FormEvent, type ReactNode } from "react";
+import type { Badges, Permission, User } from "../api";
 import { ROLE_TEXT } from "../format";
 import { href, type Route } from "../router";
 import Icon, { Brand } from "./Icon";
@@ -8,12 +8,22 @@ interface Props {
   user: User;
   route: Route;
   onSignOut: () => void;
+  onSearch: (text: string) => void;
+  badges?: Badges;
   children: ReactNode;
 }
 
-export default function Shell({ user, route, onSignOut, children }: Props) {
-  const link = (target: Route, text: string, icon: Parameters<typeof Icon>[0]["name"]) => (
-    <a href={href(target)} aria-current={route.page === target.page ? "page" : undefined}><Icon name={icon} />{text}</a>
+export default function Shell({ user, route, onSignOut, onSearch, badges, children }: Props) {
+  const [typed, setTyped] = useState("");
+  function find(event: FormEvent) {
+    event.preventDefault();
+    onSearch(typed.trim());
+    setTyped("");
+  }
+  const link = (target: Route, text: string, icon: Parameters<typeof Icon>[0]["name"], count?: number) => (
+    <a href={href(target)} aria-current={route.page === target.page ? "page" : undefined}>
+      <Icon name={icon} />{text}{!!count && <span className="badge" aria-label={`${count} waiting`}>{count}</span>}
+    </a>
   );
   const can = (permission: Permission) => user.permissions.includes(permission);
   return (
@@ -23,17 +33,18 @@ export default function Shell({ user, route, onSignOut, children }: Props) {
         <nav aria-label="Main">
           {can("view") && (
             <>
-              {link({ page: "overview" }, "Overview", "overview")}
-              {link({ page: "queue" }, "Work queue", "queue")}
-              {can("assess") && link({ page: "new" }, "New assessment", "new")}
+              {link({ page: "overview" }, "Dashboard", "overview")}
+              {link({ page: "queue" }, "Loan applications", "queue", badges?.awaiting)}
+              {can("assess") && link({ page: "new" }, "New application", "new")}
               {link({ page: "customers" }, "Customers", "customers")}
-              {link({ page: "loans" }, "Loans", "loans")}
+              {link({ page: "loans" }, "Loan accounts", "loans")}
+              {link({ page: "collections" }, "Collections", "collections", badges?.overdue)}
               {link({ page: "reports" }, "Reports", "reports")}
-              {link({ page: "monitoring" }, "Monitoring", "monitoring")}
+              {link({ page: "monitoring" }, "Credit intelligence", "monitoring")}
             </>
           )}
-          {can("staff") && link({ page: "staff" }, "Staff", "staff")}
-          {link({ page: "account" }, "Account security", "account")}
+          {can("staff") && link({ page: "staff" }, "User management", "staff")}
+          {link({ page: "account" }, "Settings", "account")}
         </nav>
         <div className="account">
           <p className="who">
@@ -44,6 +55,18 @@ export default function Shell({ user, route, onSignOut, children }: Props) {
         </div>
       </aside>
       <main>
+        {can("view") && (
+          <header className="topbar no-print">
+            <form onSubmit={find} role="search">
+              <input type="search" aria-label="Search customers" placeholder="Search customers by name, phone or number"
+                maxLength={100} value={typed} onChange={(e) => setTyped(e.target.value)} />
+            </form>
+            <a className="bell" href={href({ page: "queue", view: "review" })} aria-label={`${badges?.reviews ?? 0} review requests`}>
+              <Icon name="bell" />{!!badges?.reviews && <span className="badge">{badges.reviews}</span>}
+            </a>
+            <span className="avatar" aria-hidden="true">{user.username[0]}</span>
+          </header>
+        )}
         {children}
         <p className="hint footnote">Decision support for trained staff. The system does not approve or reject loans.</p>
       </main>

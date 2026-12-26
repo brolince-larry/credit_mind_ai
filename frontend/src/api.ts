@@ -124,6 +124,7 @@ export interface LoanNote {
   kind: "contact" | "promise" | "dispute";
   note: string;
   promised_on: string | null;
+  promised_amount: number | null;
 }
 
 export interface LoanRecord extends Loan {
@@ -210,6 +211,43 @@ export interface PortfolioReport {
   products: { product_name: string; loans: number; principal_outstanding: number; arrears: number }[];
   monthly: { month: string; disbursed: number; collected: number }[];
 }
+
+export type QueueState = "broken_promise" | "not_contacted" | "follow_up" | "promised";
+
+export interface CollectionItem {
+  loan_id: string;
+  application_id: number;
+  full_name: string | null;
+  phone: string | null;  // masked unless you may record contacts
+  product_name: string;
+  days_overdue: number;
+  arrears: number;
+  balance: number;
+  state: QueueState;
+  disputed: boolean;
+  promise: { promised_on: string; amount: number | null; status: "kept" | "pending" | "broken" } | null;
+  last_note: { kind: LoanNote["kind"]; note: string; recorded_by: string; created_at: string } | null;
+}
+
+export interface CollectionQueue {
+  items: CollectionItem[];
+  arrears: number;
+  counts: Record<QueueState, number>;
+}
+
+export interface Kpi { value: number; change: number | null; series: number[] }
+
+export interface DashboardData {
+  days: number;
+  kpis: { applications: Kpi; approved: Kpi; disbursed: Kpi; at_risk: Kpi };
+  trend: { month: string; yield: number | null; par30: number | null }[];
+  risk: { low: number; medium: number; high: number };
+  factors: { label: string; contribution: number; share: number }[];
+  recent: { id: string; application_id: number; created_at: string; full_name: string | null; amount: number | null; probability: number | null; status: Status; decision: Choice | null }[];
+  system: { model_version: string; mpesa: "on" | "simulator" | "off" };
+}
+
+export interface Badges { awaiting: number; reviews: number; overdue: number }
 
 export interface CustomerSummary {
   application_id: number;
@@ -399,8 +437,11 @@ export function createApi(onSignedOut: () => void = () => {}) {
       request<void>(`/v1/loans/${encodeURIComponent(id)}/payments`, "POST", { amount, reference }),
     reversePayment: (id: string, reason: string) =>
       request<void>(`/v1/payments/${encodeURIComponent(id)}/reversals`, "POST", { reason }),
-    addLoanNote: (id: string, kind: LoanNote["kind"], note: string, promised_on: string | null) =>
-      request<void>(`/v1/loans/${encodeURIComponent(id)}/notes`, "POST", { kind, note, promised_on }),
+    addLoanNote: (id: string, kind: LoanNote["kind"], note: string, promised_on: string | null, promised_amount: number | null) =>
+      request<void>(`/v1/loans/${encodeURIComponent(id)}/notes`, "POST", { kind, note, promised_on, promised_amount }),
+    dashboard: (days: number) => request<DashboardData>(`/v1/dashboard?days=${days}`),
+    badges: () => request<Badges>("/v1/badges"),
+    collections: () => request<CollectionQueue>("/v1/collections"),
     receipt: (paymentId: string) => request<ReceiptData>(`/v1/payments/${encodeURIComponent(paymentId)}/receipt`),
     statement: (loanId: string) => request<StatementData>(`/v1/loans/${encodeURIComponent(loanId)}/statement`),
     portfolio: (from: string, to: string) => {

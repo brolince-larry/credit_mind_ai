@@ -140,7 +140,7 @@ def test_collections_notes(client):
     loan = disburse(client, approved(client)[0])
     notes = f"/v1/loans/{loan}/notes"
     assert client.post(notes, json={"kind": "promise", "note": "Will pay"}, headers=COL).status_code == 400  # needs a date
-    assert client.post(notes, json={"kind": "promise", "note": "Will pay", "promised_on": "2030-01-04"}, headers=COL).status_code == 201
+    assert client.post(notes, json={"kind": "promise", "note": "Will pay", "promised_on": "2030-01-04", "promised_amount": 1000}, headers=COL).status_code == 201
     assert client.post(f"/v1/loans/{uuid4()}/notes", json={"kind": "contact", "note": "x"}, headers=COL).status_code == 404
     saved = client.get(f"/v1/loans/{loan}").json()["notes"]
     assert [(n["kind"], n["recorded_by"], n["promised_on"]) for n in saved] == [("promise", "col", "2030-01-04")]

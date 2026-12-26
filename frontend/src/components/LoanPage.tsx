@@ -5,6 +5,7 @@ import { href } from "../router";
 import { useLoad } from "../useLoad";
 import { Cost } from "./LoanOffer";
 import { LOAN_TEXT } from "./Loans";
+import MpesaPanel from "./Mpesa";
 
 const NOTE_TEXT: Record<LoanNote["kind"], string> = { contact: "Contact", promise: "Promise to pay", dispute: "Dispute" };
 
@@ -12,6 +13,7 @@ interface Props { api: Api; id: string; canPay: boolean; canNote: boolean }
 
 export default function LoanPage({ api, id, canPay, canNote }: Props) {
   const { data: loan, error, reload } = useLoad(() => api.loan(id), id);
+  const { data: mpesa } = useLoad(api.mpesa, "mpesa");
   const [payment, setPayment] = useState({ amount: "", reference: "" });
   const [note, setNote] = useState({ kind: "contact" as LoanNote["kind"], note: "", promised_on: "" });
   const [problem, setProblem] = useState("");
@@ -79,6 +81,10 @@ export default function LoanPage({ api, id, canPay, canNote }: Props) {
             </section>
           </div>
           {problem && <p role="alert" className="error">{problem}</p>}
+          {canPay && mpesa?.enabled && (
+            <MpesaPanel api={api} loanId={id} requests={loan.mpesa} simulated={mpesa.simulated}
+              canSend={loan.status !== "closed"} onChange={reload} />
+          )}
           <section className="card table-card">
             <h2>Payments</h2>
             {canPay && loan.status !== "closed" && (

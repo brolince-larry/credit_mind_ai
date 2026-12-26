@@ -9,6 +9,7 @@ import ApplicationForm from "./components/ApplicationForm";
 import AssessmentView from "./components/AssessmentView";
 import LoanOffer from "./components/LoanOffer";
 import LoanPage from "./components/LoanPage";
+import MpesaPanel, { Reconcile } from "./components/Mpesa";
 import Monitoring from "./components/Monitoring";
 import Staff from "./components/Staff";
 
@@ -319,12 +320,13 @@ describe("lending", () => {
   const loan = {
     id: "l1", application_id: 7, assessment_id: "abc", terms, status: "in_arrears" as const, paid: 0, balance: 1_989_000,
     arrears: 331_500, days_overdue: 4, next_due: null, disbursed_on: "2026-01-02", disbursed_by: "alice",
-    agreement_reference: "AG-1", schedule: [], payments: [], notes: [],
+    agreement_reference: "AG-1", schedule: [], payments: [], notes: [], mpesa: [],
   };
 
   it("records a payment in cents", async () => {
     const api = createApi();
     api.loan = vi.fn().mockResolvedValue(loan);
+    api.mpesa = vi.fn().mockResolvedValue({ enabled: false, simulated: false });
     api.pay = vi.fn().mockResolvedValue(undefined);
     render(<LoanPage api={api} id="l1" canPay canNote={false} />);
     await userEvent.type(await screen.findByLabelText("Amount received (KSh)"), "3315.50");
@@ -336,6 +338,7 @@ describe("lending", () => {
   it("lets an auditor look but not post", async () => {
     const api = createApi();
     api.loan = vi.fn().mockResolvedValue(loan);
+    api.mpesa = vi.fn().mockResolvedValue({ enabled: false, simulated: false });
     render(<LoanPage api={api} id="l1" canPay={false} canNote={false} />);
     expect(await screen.findByText("In arrears")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Record payment" })).toBeNull();
@@ -375,5 +378,40 @@ describe("staff roles", () => {
     render(<Staff api={api} me="root" />);
     expect(await screen.findByText("root")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Disable" })).toBeNull();
+  });
+});
+
+describe("M-PESA", () => {
+  it("asks the customer's phone for an amount in cents", async () => {
+    const api = createApi();
+    api.askToPay = vi.fn().mockResolvedValue(undefined);
+    render(<MpesaPanel api={api} loanId="l1" requests={[]} simulated canSend onChange={async () => {}} />);
+    await userEvent.type(screen.getByLabelText("Customer's phone"), "0712345678");
+    await userEvent.type(screen.getByLabelText(/Amount to request/), "3314");
+    await userEvent.click(screen.getByRole("button", { name: "Send payment request" }));
+    expect(api.askToPay).toHaveBeenCalledWith("l1", "0712345678", 331_400);
+    expect(screen.getByText(/no money moves/)).toBeTruthy();
+  });
+
+  it("offers simulation buttons only in the simulator", () => {
+    const requests = [{ checkout_request_id: "c1", created_at: "2026-01-02T10:00:00Z", phone: "2547*****678", amount: 100, status: "waiting" as const }];
+    const api = createApi();
+    const { rerender } = render(<MpesaPanel api={api} loanId="l1" requests={requests} simulated={false} canSend onChange={async () => {}} />);
+    expect(screen.queryByRole("button", { name: "Customer pays" })).toBeNull();
+    rerender(<MpesaPanel api={api} loanId="l1" requests={requests} simulated canSend onChange={async () => {}} />);
+    expect(screen.getByRole("button", { name: "Customer pays" })).toBeTruthy();
+  });
+
+  it("lists what a statement check found", async () => {
+    const api = createApi();
+    api.reconcile = vi.fn().mockResolvedValue({
+      matched: 2, not_in_books: [{ reference: "ABC", amount: 1000 }], amount_differs: [], reversed: [], not_in_statement: [],
+    });
+    render(<Reconcile api={api} />);
+    const file = new File(["x"], "s.csv", { type: "text/csv" });
+    file.text = async () => "Receipt No.,Paid In";
+    await userEvent.upload(screen.getByLabelText("Statement file (CSV)"), file);
+    expect(await screen.findByText("2 matched.")).toBeTruthy();
+    expect(screen.getByText("ABC: KSh 10.00")).toBeTruthy();
   });
 });

@@ -21,6 +21,7 @@ loan officer's decision. **It never approves or rejects anyone.**
 - Records repayment outcomes, exports a decision register, and shows a monitoring page
 - Makes loan offers with an affordability check, then tracks repayments, arrears and a double-entry ledger
   ([how it works](docs/LENDING.md))
+- Requests repayments by M-PESA and checks them against the statement ([setup](docs/MPESA.md); simulator included)
 - Reports drift in incoming applications ([monitoring](docs/MONITORING.md))
 
 ## Requirements

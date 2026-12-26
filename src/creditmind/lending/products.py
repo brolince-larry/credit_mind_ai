@@ -1,4 +1,7 @@
-"""Loan products and what a loan would cost. All money is whole cents."""
+"""Loan products and what a loan would cost.
+
+Money is held in cents, but every amount in a schedule is a whole shilling, which is all M-PESA takes.
+"""
 import calendar
 import hashlib
 import tomllib
@@ -59,12 +62,13 @@ class Catalogue:
 
 
 def _cents(value: Decimal) -> int:
-    return int(value.quantize(Decimal(1), ROUND_HALF_UP))
+    """Cents, rounded to the nearest whole shilling."""
+    return int((value / 100).quantize(Decimal(1), ROUND_HALF_UP)) * 100
 
 
 def _split(total: int, parts: int) -> list[int]:
     """Equal shares that add up exactly; the last one takes the rounding."""
-    share = total // parts
+    share = total // parts // 100 * 100
     return [share] * (parts - 1) + [total - share * (parts - 1)]
 
 
@@ -83,6 +87,8 @@ def quote(product: Product, amount: int, months: int, frequency: str, start: dat
     """The full cost and every instalment. `amount` is the price of the goods, or the cash asked for."""
     if not product.min_amount <= amount <= product.max_amount:
         raise ValueError(f"Amount must be between {product.min_amount // 100:,} and {product.max_amount // 100:,}.")
+    if amount % 100:
+        raise ValueError("Enter the amount in whole shillings.")
     if not product.min_months <= months <= product.max_months:
         raise ValueError(f"Term must be {product.min_months} to {product.max_months} months.")
     if frequency not in product.frequencies:

@@ -5,7 +5,9 @@ from uuid import UUID, uuid4
 from psycopg.types.json import Jsonb
 
 from creditmind.lending import book
+from creditmind.mpesa.service import status
 from creditmind.storage.errors import Refused
+from creditmind.storage.mpesa import REQUESTS
 
 LOANS = """SELECT l.*, o.assessment_id, o.terms,
                   coalesce((SELECT sum(p.amount) FROM payments p WHERE p.loan_id = l.id), 0)::bigint AS paid
@@ -125,13 +127,18 @@ class LendingStore:
 
         return self._run(work)
 
-    def add_payment(self, loan_id: UUID, actor: str, amount: int, reference: str) -> dict | None:
-        """Repeating a reference for the same payment returns the first one; it never posts twice."""
+    def add_payment(self, loan_id: UUID, actor: str, amount: int, reference: str,
+                    checkout_id: str | None = None) -> dict | None:
+        """Repeating a reference, or an M-PESA request, returns the first payment; it never posts twice."""
         def work(c):
             _lock(c, f"loan:{loan_id}")
             loan = c.execute(LOANS + " WHERE l.id = %s", (loan_id,)).fetchone()
             if not loan:
                 return None
+            if checkout_id:
+                posted = c.execute("SELECT * FROM payments WHERE mpesa_checkout_id = %s", (checkout_id,)).fetchone()
+                if posted:
+                    return posted | {"duplicate": True}
             _lock(c, f"payment:{reference}")
             earlier = c.execute("SELECT * FROM payments WHERE reference = %s", (reference,)).fetchone()
             if earlier:
@@ -142,8 +149,9 @@ class LendingStore:
             if amount > balance:
                 raise Refused(f"That is more than the {balance / 100:,.2f} still owed.")
             payment = c.execute(
-                """INSERT INTO payments (loan_id, recorded_by, amount, reference)
-                   VALUES (%s, %s, %s, %s) RETURNING *""", (loan_id, actor, amount, reference)).fetchone()
+                """INSERT INTO payments (loan_id, recorded_by, amount, reference, mpesa_checkout_id)
+                   VALUES (%s, %s, %s, %s, %s) RETURNING *""",
+                (loan_id, actor, amount, reference, checkout_id)).fetchone()
             _post(c, loan_id, book.ledger_entries(loan["schedule"], loan["paid"], loan["paid"] + amount))
             return payment | {"duplicate": False}
 
@@ -193,6 +201,10 @@ class LendingStore:
             loan["payments"] = c.execute(
                 """SELECT p.*, EXISTS (SELECT 1 FROM payments r WHERE r.reverses = p.id) AS reversed
                    FROM payments p WHERE loan_id = %s ORDER BY created_at""", (loan_id,)).fetchall()
+            loan["mpesa"] = [
+                {k: r[k] for k in ("checkout_request_id", "created_at", "requested_by", "phone", "amount")}
+                | {"status": status(r)}
+                for r in c.execute(REQUESTS + " WHERE r.loan_id = %s ORDER BY r.created_at DESC", (loan_id,))]
             loan["notes"] = c.execute(
                 "SELECT * FROM loan_notes WHERE loan_id = %s ORDER BY id", (loan_id,)).fetchall()
             return loan

@@ -15,7 +15,7 @@ The products and prices in `config/products.toml` are **examples**.
 
 ## Rules that protect the money
 
-- All amounts are whole cents. There are no rounding drifts.
+- Money is stored in cents and every scheduled amount is a whole shilling, so there is no rounding drift.
 - Balances are never stored. They are worked out from the schedule and the payments.
 - Payments, loans and ledger entries can only be added. A mistake is corrected by a reversal.
 - Sending the same payment reference again does not post twice.
@@ -28,7 +28,8 @@ The products and prices in `config/products.toml` are **examples**.
 
 ## Not done yet
 
-- **No money moves.** Disbursements and payments are recorded by hand. There is no M-PESA connection.
+- **Money is not paid out by the system.** Disbursements are recorded by hand. Repayments can be requested by
+  [M-PESA](MPESA.md), which has not yet been tried against Safaricom.
 - No amount limits above which a second approval is needed.
 - Deposits are shown in the offer but not collected or recorded.
 - No late fees, early-settlement discount, restructuring or write-off.

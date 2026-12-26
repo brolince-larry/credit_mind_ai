@@ -52,7 +52,7 @@ export default function App() {
       ) : !can("view") ? (
         can("staff") ? <Staff api={api} me={user.username} /> : <p>Your account has no pages.</p>
       ) : route.page === "loans" ? (
-        <Loans api={api} />
+        <Loans api={api} canReconcile={can("payments")} />
       ) : route.page === "loan" ? (
         <LoanPage key={route.id} api={api} id={route.id} canPay={can("payments")} canNote={can("collect")} />
       ) : route.page === "monitoring" ? (

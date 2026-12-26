@@ -142,6 +142,23 @@ export interface LoanRecord extends Loan {
     reversed: boolean;
   }[];
   notes: LoanNote[];
+  mpesa: MpesaRequest[];
+}
+
+export interface MpesaRequest {
+  checkout_request_id: string;
+  created_at: string;
+  phone: string;  // masked by the server
+  amount: number;
+  status: "waiting" | "paid" | "failed" | "unconfirmed" | "needs_attention";
+}
+
+export interface Reconciliation {
+  matched: number;
+  not_in_books: { reference: string; amount: number }[];
+  amount_differs: { reference: string; amount: number }[];
+  reversed: { reference: string; amount: number }[];
+  not_in_statement: { reference: string; amount: number }[];
 }
 
 export interface LoanBook {
@@ -318,6 +335,13 @@ export function createApi(onSignedOut: () => void = () => {}) {
       request<void>(`/v1/payments/${encodeURIComponent(id)}/reversals`, "POST", { reason }),
     addLoanNote: (id: string, kind: LoanNote["kind"], note: string, promised_on: string | null) =>
       request<void>(`/v1/loans/${encodeURIComponent(id)}/notes`, "POST", { kind, note, promised_on }),
+    mpesa: () => request<{ enabled: boolean; simulated: boolean }>("/v1/mpesa"),
+    askToPay: (loanId: string, phone: string, amount: number) =>
+      request<void>(`/v1/loans/${encodeURIComponent(loanId)}/mpesa`, "POST", { phone, amount }),
+    checkMpesa: (id: string) => request<void>(`/v1/mpesa/${encodeURIComponent(id)}/check`, "POST"),
+    simulateMpesa: (id: string, pays: boolean) =>
+      request<void>(`/v1/mpesa/${encodeURIComponent(id)}/simulate`, "POST", { pays }),
+    reconcile: (statement: string) => request<Reconciliation>("/v1/reconciliation", "POST", { statement }),
     pendingOffers: () => request<PendingOffer[]>("/v1/offers"),
     staff: () => request<Staff[]>("/v1/staff"),
     disableStaff: (username: string) => request<void>(`/v1/staff/${encodeURIComponent(username)}/disable`, "POST"),

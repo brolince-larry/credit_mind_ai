@@ -3,10 +3,11 @@ import type { Api } from "../api";
 import { money, percent } from "../format";
 import { href } from "../router";
 import { useLoad } from "../useLoad";
+import { Reconcile } from "./Mpesa";
 
 export const LOAN_TEXT = { active: "Up to date", in_arrears: "In arrears", closed: "Repaid" };
 
-export default function Loans({ api }: { api: Api }) {
+export default function Loans({ api, canReconcile }: { api: Api; canReconcile: boolean }) {
   const [arrears, setArrears] = useState(false);
   const { data, error } = useLoad(() => api.loans(arrears), String(arrears));
   const totals = data?.portfolio;
@@ -70,6 +71,7 @@ export default function Loans({ api }: { api: Api }) {
           )}
         </section>
       )}
+      {canReconcile && <Reconcile api={api} />}
     </>
   );
 }

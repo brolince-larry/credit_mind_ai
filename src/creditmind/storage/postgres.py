@@ -1,4 +1,6 @@
 """PostgreSQL audit store."""
+import atexit
+import threading
 from pathlib import Path
 from uuid import UUID
 
@@ -6,9 +8,11 @@ import psycopg
 from psycopg import sql
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
+from psycopg_pool import ConnectionPool
 
 from creditmind.storage.errors import Refused, StorageError
 from creditmind.storage.lending import LendingStore
+from creditmind.storage.mpesa import MpesaStore
 
 SCHEMA = Path(__file__).with_name("schema.sql")
 APP_ROLE = "creditmind_app"
@@ -25,6 +29,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON sessions TO {APP_ROLE};
 GRANT INSERT ON auth_events TO {APP_ROLE};
 GRANT SELECT, INSERT ON consent_events, reviews, notices, outcomes TO {APP_ROLE};
 GRANT SELECT, INSERT ON offers, loans, payments, ledger_entries, loan_notes TO {APP_ROLE};
+GRANT SELECT, INSERT ON mpesa_requests, mpesa_events TO {APP_ROLE};
 """
 
 
@@ -36,15 +41,38 @@ OPEN_REVIEW = """EXISTS (
         WHERE da.application_id = ra.application_id AND d.created_at > r.created_at))"""
 
 
-class PostgresStore(LendingStore):
+# Opening a connection costs far more than a query (about 50 ms on Windows), so they are reused.
+_pools: dict[str, ConnectionPool] = {}
+_pools_lock = threading.Lock()
+
+
+def _pool(url: str) -> ConnectionPool:
+    with _pools_lock:
+        if url not in _pools:
+            _pools[url] = ConnectionPool(
+                url, min_size=2, max_size=10, timeout=5, open=True,
+                kwargs={"row_factory": dict_row, "connect_timeout": 5},
+                # replace a connection the database has dropped, e.g. after a restart
+                check=ConnectionPool.check_connection)
+        return _pools[url]
+
+
+@atexit.register
+def close_pools() -> None:
+    with _pools_lock:
+        while _pools:
+            _pools.popitem()[1].close()
+
+
+class PostgresStore(LendingStore, MpesaStore):
 
     def __init__(self, url: str):
         self.url = url
 
     def _run(self, work):
-        # one short transaction per call; add a pool when load requires it
+        # one short transaction per call, committed when the block ends
         try:
-            with psycopg.connect(self.url, row_factory=dict_row, connect_timeout=5) as connection:
+            with _pool(self.url).connection() as connection:
                 return work(connection)
         except psycopg.Error as error:
             raise StorageError(str(error)) from error

@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from creditmind.api.lending import add_lending_routes
 from creditmind.api.limits import RateLimiter
+from creditmind.api.mpesa import add_mpesa_routes
 from creditmind.api.schemas import build_application_model
 from creditmind.auth.roles import OFFICER, PERMISSIONS, ROLES, permissions_of
 from creditmind.auth.service import SESSION_HOURS, AuthService, CodeRequired, User
@@ -27,6 +28,7 @@ from creditmind.decision.assessment import DEFAULT_MODEL, AssessmentService, mod
 from creditmind.decision.notice import build_notice, load_settings
 from creditmind.lending.products import Catalogue
 from creditmind.monitoring import drift, outcomes
+from creditmind.mpesa.gateway import load_gateway
 from creditmind.storage.postgres import PostgresStore, Refused, StorageError
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -151,8 +153,8 @@ def parse_api_keys(users: str | None, single: str | None) -> dict[str, str]:
 
 def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth: AuthService | None = None,
                cookie_secure: bool = True, docs: bool = True, notice_settings: dict | None = None,
-               reference: dict | None = None, catalogue: Catalogue | None = None) -> FastAPI:
-    app = FastAPI(title="CreditMind AI", version="0.4.0", docs_url="/docs" if docs else None,
+               reference: dict | None = None, catalogue: Catalogue | None = None, mpesa=None) -> FastAPI:
+    app = FastAPI(title="CreditMind AI", version="0.5.0", docs_url="/docs" if docs else None,
                   redoc_url=None, openapi_url="/openapi.json" if docs else None)
     # per client address: password checks are expensive and are what gets attacked
     password_limit = RateLimiter(10, 60)
@@ -404,6 +406,7 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
 
     catalogue = catalogue or Catalogue.load(PROJECT_ROOT / "config" / "products.toml")
     add_lending_routes(app, catalogue, may, audit_store)
+    add_mpesa_routes(app, mpesa, may, audit_store)
 
     @app.get("/v1/staff", dependencies=[Depends(administrator)])
     def staff(audit=Depends(audit_store)):
@@ -420,8 +423,19 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
     return app
 
 
+def load_mpesa_settings(path: Path) -> None:
+    """M-PESA lines from .env, for running without containers. Real environment variables win."""
+    if not path.is_file():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        name, separator, value = line.partition("=")
+        if separator and name.startswith("CREDITMIND_MPESA") and value.strip():
+            os.environ.setdefault(name.strip(), value.strip())
+
+
 def create_default_app() -> FastAPI:
     """Used by uvicorn; reads its settings from the environment."""
+    load_mpesa_settings(PROJECT_ROOT / ".env")
     bundle = os.environ.get("CREDITMIND_MODEL_DIR", DEFAULT_MODEL)
     policy = os.environ.get("CREDITMIND_POLICY", PROJECT_ROOT / "config" / "lending_policy.toml")
     database = os.environ.get("CREDITMIND_DATABASE_URL")
@@ -435,4 +449,5 @@ def create_default_app() -> FastAPI:
         notice_settings=load_settings(os.environ.get("CREDITMIND_NOTICE", PROJECT_ROOT / "config" / "notice.toml")),
         reference=load_reference(Path(bundle)),
         catalogue=Catalogue.load(os.environ.get("CREDITMIND_PRODUCTS", PROJECT_ROOT / "config" / "products.toml")),
+        mpesa=load_gateway(os.environ),
     )

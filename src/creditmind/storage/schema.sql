@@ -233,3 +233,34 @@ BEGIN
 END $$;
 CREATE OR REPLACE TRIGGER users_api_may_only_disable
     BEFORE UPDATE OF active ON users FOR EACH ROW EXECUTE FUNCTION api_may_only_disable();
+
+-- M-PESA. A payment posted for a request names it, so one request can never post twice.
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS mpesa_checkout_id text UNIQUE;
+
+CREATE TABLE IF NOT EXISTS mpesa_requests (
+    checkout_request_id text        PRIMARY KEY,
+    merchant_request_id text        NOT NULL,
+    loan_id             uuid        NOT NULL REFERENCES loans (id),
+    created_at          timestamptz NOT NULL DEFAULT now(),
+    requested_by        text        NOT NULL,
+    phone               text        NOT NULL,  -- masked
+    amount              bigint      NOT NULL CHECK (amount > 0 AND amount % 100 = 0)
+);
+
+CREATE TABLE IF NOT EXISTS mpesa_events (
+    id                  bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    created_at          timestamptz NOT NULL DEFAULT now(),
+    checkout_request_id text        NOT NULL REFERENCES mpesa_requests (checkout_request_id),
+    source              text        NOT NULL CHECK (source IN ('callback', 'query')),
+    result_code         int         NOT NULL,
+    result_desc         text        NOT NULL DEFAULT '',
+    receipt             text,
+    amount              bigint
+);
+
+CREATE OR REPLACE TRIGGER mpesa_requests_append_only
+    BEFORE UPDATE OR DELETE OR TRUNCATE ON mpesa_requests
+    FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();
+CREATE OR REPLACE TRIGGER mpesa_events_append_only
+    BEFORE UPDATE OR DELETE OR TRUNCATE ON mpesa_events
+    FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();

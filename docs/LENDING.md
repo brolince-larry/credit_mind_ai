@@ -36,3 +36,14 @@ The products and prices in `config/products.toml` are **examples**.
 - Income and expenses are self-declared and not verified.
 - Loan repayment does not yet fill in the repayment outcome used for monitoring.
 - Products are changed by editing the file, with no approval screen.
+
+## Receipts, statements and reports
+
+All three are worked out from the schedule and payment records each time they are opened, so they cannot drift from the books.
+
+- **Receipt**: from a payment on the loan page. It shows the balance left after that payment. A reversed payment's receipt says so.
+- **Statement**: from the loan page. Every payment and reversal with a running balance, and how much of each instalment is paid.
+- **Portfolio report**: money disbursed, collected and earned in a chosen period (at most 24 months); balances, lateness and portfolio at risk as they stand today.
+- **Loan book CSV**: one row per loan, amounts in shillings, without names or phone numbers.
+
+Print from the browser, or choose "Save as PDF" in the print window. The lender name and contact come from [config/notice.toml](../config/notice.toml); documents say "Example only" until you set `example = false`.

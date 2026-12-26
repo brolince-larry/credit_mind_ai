@@ -10,6 +10,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
+from creditmind.storage.customers import CustomerStore
 from creditmind.storage.errors import Refused, StorageError
 from creditmind.storage.lending import LendingStore
 from creditmind.storage.mpesa import MpesaStore
@@ -29,7 +30,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON sessions TO {APP_ROLE};
 GRANT INSERT ON auth_events TO {APP_ROLE};
 GRANT SELECT, INSERT ON consent_events, reviews, notices, outcomes TO {APP_ROLE};
 GRANT SELECT, INSERT ON offers, loans, payments, ledger_entries, loan_notes TO {APP_ROLE};
-GRANT SELECT, INSERT ON mpesa_requests, mpesa_events TO {APP_ROLE};
+GRANT SELECT, INSERT ON mpesa_requests, mpesa_events, customer_details TO {APP_ROLE};
 """
 
 
@@ -64,7 +65,7 @@ def close_pools() -> None:
             _pools.popitem()[1].close()
 
 
-class PostgresStore(LendingStore, MpesaStore):
+class PostgresStore(LendingStore, MpesaStore, CustomerStore):
 
     def __init__(self, url: str):
         self.url = url
@@ -467,7 +468,8 @@ class PostgresStore(LendingStore, MpesaStore):
         """
         guarded = {"assessments": "assessments_append_only", "decisions": "decisions_append_only",
                    "reviews": "reviews_append_only", "notices": "notices_append_only",
-                   "outcomes": "outcomes_append_only", "offers": "offers_append_only"}
+                   "outcomes": "outcomes_append_only", "offers": "offers_append_only",
+                   "customer_details": "customer_details_append_only"}
         ids = "(SELECT id FROM assessments WHERE application_id = %s)"
 
         def work(c):
@@ -476,6 +478,7 @@ class PostgresStore(LendingStore, MpesaStore):
             for table, trigger in guarded.items():
                 c.execute(f"ALTER TABLE {table} DISABLE TRIGGER {trigger}")
             c.execute("DELETE FROM outcomes WHERE application_id = %s", (application_id,))
+            c.execute("DELETE FROM customer_details WHERE application_id = %s", (application_id,))
             c.execute("UPDATE offers SET affordability = '{}'::jsonb WHERE application_id = %s", (application_id,))
             changed = c.execute(
                 """UPDATE assessments SET inputs = '{}'::jsonb,

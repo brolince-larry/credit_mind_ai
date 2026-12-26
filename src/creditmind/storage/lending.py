@@ -211,6 +211,19 @@ class LendingStore:
 
         return self._run(work)
 
+    def loan_of_payment(self, payment_id: UUID) -> UUID | None:
+        row = self._run(lambda c: c.execute("SELECT loan_id FROM payments WHERE id = %s", (payment_id,)).fetchone())
+        return row and row["loan_id"]
+
+    def money_movements(self) -> tuple[list[dict], list[dict]]:
+        """Every payment, and every ledger entry on an income account, for reports."""
+        def work(c):
+            return (c.execute("SELECT amount, created_at FROM payments").fetchall(),
+                    c.execute("""SELECT account, amount, created_at FROM ledger_entries
+                                 WHERE account IN ('interest_income', 'fee_income')""").fetchall())
+
+        return self._run(work)
+
     def trial_balance(self) -> dict:
         return {row["account"]: row["total"] for row in self._run(lambda c: c.execute(
             "SELECT account, sum(amount)::bigint AS total FROM ledger_entries GROUP BY account").fetchall())}

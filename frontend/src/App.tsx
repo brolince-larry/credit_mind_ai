@@ -3,11 +3,15 @@ import { createApi, type Permission, type User } from "./api";
 import AccountPage from "./components/AccountPage";
 import ApplicationForm from "./components/ApplicationForm";
 import AssessmentPage from "./components/AssessmentPage";
+import CustomerPage from "./components/CustomerPage";
+import Customers from "./components/Customers";
+import { Receipt, Statement } from "./components/Documents";
 import LoanPage from "./components/LoanPage";
 import Loans from "./components/Loans";
 import Monitoring from "./components/Monitoring";
 import Overview from "./components/Overview";
 import Queue from "./components/Queue";
+import Reports from "./components/Reports";
 import Shell from "./components/Shell";
 import SignIn from "./components/SignIn";
 import Staff from "./components/Staff";
@@ -51,10 +55,20 @@ export default function App() {
         <AccountPage api={api} user={user} onChange={setUser} />
       ) : !can("view") ? (
         can("staff") ? <Staff api={api} me={user.username} /> : <p>Your account has no pages.</p>
+      ) : route.page === "customers" ? (
+        <Customers api={api} />
+      ) : route.page === "customer" ? (
+        <CustomerPage key={route.id} api={api} id={route.id} canEdit={can("assess")} />
       ) : route.page === "loans" ? (
         <Loans api={api} canReconcile={can("payments")} />
       ) : route.page === "loan" ? (
         <LoanPage key={route.id} api={api} id={route.id} canPay={can("payments")} canNote={can("collect")} />
+      ) : route.page === "receipt" ? (
+        <Receipt key={route.id} api={api} id={route.id} />
+      ) : route.page === "statement" ? (
+        <Statement key={route.id} api={api} id={route.id} />
+      ) : route.page === "reports" ? (
+        <Reports api={api} />
       ) : route.page === "monitoring" ? (
         <Monitoring api={api} />
       ) : route.page === "queue" ? (

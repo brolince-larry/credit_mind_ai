@@ -1,6 +1,5 @@
 """HTTP layer. All lending logic lives in AssessmentService."""
 import base64
-import csv
 import io
 import json
 import logging
@@ -17,9 +16,12 @@ from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyCookie, APIKeyHeader
 from pydantic import BaseModel, ConfigDict, Field
 
+from creditmind.api.csv_export import as_csv
+from creditmind.api.customers import add_customer_routes
 from creditmind.api.lending import add_lending_routes
 from creditmind.api.limits import RateLimiter
 from creditmind.api.mpesa import add_mpesa_routes
+from creditmind.api.reports import add_report_routes
 from creditmind.api.schemas import build_application_model
 from creditmind.auth.roles import OFFICER, PERMISSIONS, ROLES, permissions_of
 from creditmind.auth.service import SESSION_HOURS, AuthService, CodeRequired, User
@@ -79,17 +81,6 @@ class Outcome(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     outcome: Literal["repaid", "late", "defaulted"]
-
-
-def as_csv(rows: list[dict], columns: list[str]) -> str:
-    buffer = io.StringIO()
-    writer = csv.writer(buffer)
-    writer.writerow(columns)
-    for row in rows:
-        cells = ["" if row.get(name) is None else str(row[name]) for name in columns]
-        # a spreadsheet would run a cell that starts like a formula
-        writer.writerow(["'" + cell if cell.startswith(("=", "+", "-", "@")) else cell for cell in cells])
-    return buffer.getvalue()
 
 
 def load_reference(bundle: Path) -> dict | None:
@@ -407,6 +398,8 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
     catalogue = catalogue or Catalogue.load(PROJECT_ROOT / "config" / "products.toml")
     add_lending_routes(app, catalogue, may, audit_store)
     add_mpesa_routes(app, mpesa, may, audit_store)
+    add_customer_routes(app, may, audit_store)
+    add_report_routes(app, may, audit_store, notice_settings)
 
     @app.get("/v1/staff", dependencies=[Depends(administrator)])
     def staff(audit=Depends(audit_store)):

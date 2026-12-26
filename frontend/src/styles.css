@@ -193,10 +193,50 @@ td a:hover { text-decoration: underline; }
 /* the letter to an applicant */
 .notice { max-width: 640px; background: #fff; color: #111; border: 1px solid var(--line); border-radius: 8px; padding: 32px; margin-bottom: 12px; }
 .notice h2 { font-size: 18px; }
+
+/* receipts and statements: white paper in either theme */
+.notice.doc { --ink: #111; --muted: #555; --line: #ddd; --sunken: #f4f4f4; max-width: 760px; }
+.doc h1 { font-size: 20px; margin-bottom: 8px; }
+.doc h2 { margin-top: 24px; }
+.doc .lender { font-weight: 700; font-size: 16px; margin: 0 0 12px; }
+.doc .counts { margin-top: 12px; }
+.doc .void { border: 2px solid #b42332; color: #b42332; padding: 8px 12px; }
+.doc .fine { font-size: 12px; color: var(--muted); margin: 20px 0 0; }
+td .receipt { margin-right: 10px; }
+.toolbar form.period { flex-wrap: wrap; align-items: center; }
+.period label { display: flex; align-items: center; gap: 8px; margin: 0; }
+.period button { white-space: nowrap; }
+
+/* report charts */
+.chart, .legend { --first: #1769aa; --second: #16a477; }
+@media (prefers-color-scheme: dark) { .chart, .legend { --first: #3987e5; --second: #199e70; } }
+.legend { display: flex; align-items: center; gap: 6px; margin: 0 0 12px; font-size: 13px; }
+.key { width: 10px; height: 10px; border-radius: 2px; background: var(--first); }
+.key.second { background: var(--second); margin-left: 12px; }
+.chart { display: flex; gap: 8px; }
+.axis { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; height: 216px;
+  margin: -8px 0 0; font-size: 12px; color: var(--muted); }
+.plot { display: flex; flex: 1; gap: 8px; min-width: 0; }
+.group { flex: 1; min-width: 26px; text-align: center; }
+.pair { display: flex; align-items: flex-end; justify-content: center; gap: 2px; height: 200px; border-bottom: 1px solid var(--line);
+  background: linear-gradient(var(--line) 1px, transparent 1px) 0 0 / 100% 100px; }
+.column { width: min(24px, 45%); border-radius: 4px 4px 0 0; }
+.column.first { background: var(--first); }
+.column.second { background: var(--second); }
+.group .hint { font-size: 11.5px; white-space: nowrap; }
+.bands.ageing li { grid-template-columns: 130px 1fr auto; }
+
 @media print {
-  body * { visibility: hidden; }
-  .notice, .notice * { visibility: visible; }
-  .notice { position: absolute; inset: 0 auto auto 0; border: 0; }
+  /* paper is white, whatever theme the screen uses */
+  :root { --page: #fff; --surface: #fff; --sunken: #f4f4f4; --ink: #111; --muted: #555; --line: #ddd; --soft: #eee; }
+  aside, .no-print, .footnote, details { display: none !important; }
+  .shell { display: block; }
+  .card { box-shadow: none; break-inside: avoid; }
+  * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  /* a letter, receipt or statement prints on its own */
+  body:has(.notice) * { visibility: hidden; }
+  body:has(.notice) .notice, body:has(.notice) .notice * { visibility: visible; }
+  .notice { position: absolute; inset: 0 auto auto 0; width: 100%; padding: 0; border: 0; }
 }
 
 /* smaller screens */

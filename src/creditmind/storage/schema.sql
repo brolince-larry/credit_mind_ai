@@ -264,3 +264,18 @@ CREATE OR REPLACE TRIGGER mpesa_requests_append_only
 CREATE OR REPLACE TRIGGER mpesa_events_append_only
     BEFORE UPDATE OR DELETE OR TRUNCATE ON mpesa_events
     FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();
+
+-- Who a customer number belongs to. A change adds a row; the newest one counts.
+CREATE TABLE IF NOT EXISTS customer_details (
+    id             bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    created_at     timestamptz NOT NULL DEFAULT now(),
+    recorded_by    text        NOT NULL,
+    application_id bigint      NOT NULL,
+    full_name      text        NOT NULL CHECK (length(trim(full_name)) > 0),
+    phone          text        NOT NULL
+);
+CREATE INDEX IF NOT EXISTS customer_details_latest ON customer_details (application_id, id DESC);
+
+CREATE OR REPLACE TRIGGER customer_details_append_only
+    BEFORE UPDATE OR DELETE OR TRUNCATE ON customer_details
+    FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();

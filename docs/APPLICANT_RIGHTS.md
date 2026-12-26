@@ -33,3 +33,8 @@ How long to keep records is a legal question with no default here. Check what th
 
 Legal review of consent and notice wording, a data protection impact assessment, a named data protection
 contact, and a written procedure for answering access and correction requests.
+
+## Name and phone
+
+The customer page stores a name and phone number. Each change is kept, searches are sent in the request body
+so they stay out of server logs, and erasing an applicant removes them.

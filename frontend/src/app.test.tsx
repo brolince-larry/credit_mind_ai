@@ -8,7 +8,11 @@ import ApplicantRights from "./components/ApplicantRights";
 import ApplicationForm from "./components/ApplicationForm";
 import AssessmentView from "./components/AssessmentView";
 import LoanOffer from "./components/LoanOffer";
+import CustomerPage from "./components/CustomerPage";
+import Customers from "./components/Customers";
 import LoanPage from "./components/LoanPage";
+import { Receipt, Statement } from "./components/Documents";
+import Reports from "./components/Reports";
 import MpesaPanel, { Reconcile } from "./components/Mpesa";
 import Monitoring from "./components/Monitoring";
 import Staff from "./components/Staff";
@@ -413,5 +417,86 @@ describe("M-PESA", () => {
     await userEvent.upload(screen.getByLabelText("Statement file (CSV)"), file);
     expect(await screen.findByText("2 matched.")).toBeTruthy();
     expect(screen.getByText("ABC: KSh 10.00")).toBeTruthy();
+  });
+});
+
+describe("customers", () => {
+  const found = [{ application_id: 7, full_name: "Amina Otieno", phone: "254712345678", assessments: 1, loans: 0, last_assessed: "2026-01-02T10:00:00Z" }];
+
+  it("sends the search in the request body and masks phones in the list", async () => {
+    reply(200, found);
+    render(<Customers api={createApi()} />);
+    expect(await screen.findByText("2547*****678")).toBeTruthy();
+    await userEvent.type(screen.getByLabelText("Name, phone or customer number"), "Amina");
+    await userEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(fetch).toHaveBeenLastCalledWith("/v1/customers/search",
+      expect.objectContaining({ method: "POST", body: JSON.stringify({ text: "Amina" }) }));
+  });
+
+  const customer = { application_id: 7, details: null, assessments: [], loans: [] };
+
+  it("lets an officer record a name and phone", async () => {
+    const api = createApi();
+    api.customer = vi.fn().mockResolvedValue(customer);
+    api.saveCustomer = vi.fn().mockResolvedValue(undefined);
+    render(<CustomerPage api={api} id="7" canEdit />);
+    await userEvent.type(await screen.findByLabelText("Full name"), "Amina Otieno");
+    await userEvent.type(screen.getByLabelText("Phone"), "0712345678");
+    await userEvent.click(screen.getByRole("button", { name: "Save details" }));
+    expect(api.saveCustomer).toHaveBeenCalledWith("7", "Amina Otieno", "0712345678");
+  });
+
+  it("shows others the page without a way to change it", async () => {
+    const api = createApi();
+    api.customer = vi.fn().mockResolvedValue(customer);
+    render(<CustomerPage api={api} id="7" canEdit={false} />);
+    expect(await screen.findByText("No name or phone recorded.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Save details" })).toBeNull();
+  });
+});
+
+describe("documents and reports", () => {
+  const heading = { lender: "Example Lender Ltd", contact: "help@example.com", example: true, issued_on: "2026-03-01", customer_name: "Amina Otieno", application_id: 7 };
+
+  it("shows a receipt and says when the payment was reversed", async () => {
+    const api = createApi();
+    api.receipt = vi.fn().mockResolvedValue({
+      ...heading, number: "ABC123", loan_id: "l1", product_name: "Phone", received_at: "2026-03-01T10:00:00Z",
+      amount: 50_000, reference: "QK1", method: "M-PESA", received_by: "fay", balance_after: 150_000, reversed: true,
+    });
+    render(<Receipt api={api} id="p1" />);
+    expect(await screen.findByText("Payment receipt ABC123")).toBeTruthy();
+    expect(screen.getByText("KSh 500.00")).toBeTruthy();
+    expect(screen.getByText(/REVERSED/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Print or save as PDF" })).toBeTruthy();
+  });
+
+  it("shows a statement with a running balance", async () => {
+    const api = createApi();
+    api.statement = vi.fn().mockResolvedValue({
+      ...heading, product_name: "Phone", agreement_reference: "AG-1", disbursed_on: "2026-01-01", principal: 100_000,
+      interest: 10_000, fee: 0, total_repayable: 110_000, paid: 0, balance: 110_000, arrears: 0, days_overdue: 0, status: "active",
+      payments: [{ date: "2026-02-01", amount: -500, balance: 110_000, reference: "R", reversal: true, reversed: false, reason: "wrong loan" }],
+      instalments: [{ number: 1, due: "2026-02-01", amount: 110_000, paid: 0 }],
+    });
+    render(<Statement api={api} id="l1" />);
+    expect(await screen.findByText("Reversal: wrong loan")).toBeTruthy();
+    expect(screen.getByText(/Amina Otieno/)).toBeTruthy();
+  });
+
+  it("asks for the chosen period", async () => {
+    const api = createApi();
+    api.portfolio = vi.fn().mockResolvedValue({
+      from: "2026-01-01", to: "2026-03-01", as_at: "2026-03-01",
+      period: { loans_disbursed: 1, disbursed: 100_000, collected: 20_000, interest_income: 2_000, fee_income: 0 },
+      position: { open: 1, in_arrears: 0, principal_outstanding: 82_000, arrears: 0, par1: 0, par30: 0.125, par90: 0 },
+      ageing: [{ label: "Not late", loans: 1, principal_outstanding: 82_000 }],
+      products: [], monthly: [{ month: "2026-03", disbursed: 100_000, collected: 20_000 }],
+    });
+    render(<Reports api={api} />);
+    expect(await screen.findByText("12.5%")).toBeTruthy();
+    await userEvent.type(screen.getByLabelText("From"), "2026-02-01");
+    await userEvent.click(screen.getByRole("button", { name: "Show period" }));
+    expect(api.portfolio).toHaveBeenLastCalledWith("2026-02-01", "");
   });
 });

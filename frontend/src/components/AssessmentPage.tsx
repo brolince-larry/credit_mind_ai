@@ -12,7 +12,10 @@ export default function AssessmentPage({ api, id, canDecide, canDisburse }: Prop
 
   return (
     <>
-      <p className="crumb"><a href={href({ page: "queue" })}>← Work queue</a></p>
+      <p className="crumb">
+        <a href={href({ page: "queue" })}>← Work queue</a>
+        {record && <> · <a href={href({ page: "customer", id: String(record.application_id) })}>Customer page</a></>}
+      </p>
       {error && <p role="alert" className="error">{error}</p>}
       {!record ? !error && <p role="status" className="hint">Loading…</p> : (
         <>

@@ -72,7 +72,11 @@ export default function LoanPage({ api, id, canPay, canNote }: Props) {
                 <dt>Overdue</dt><dd>{money(loan.arrears)}{loan.days_overdue ? ` (${loan.days_overdue} days)` : ""}</dd>
                 <dt>Next instalment</dt><dd>{loan.next_due ? `${money(loan.next_due.amount)} on ${loan.next_due.due}` : "none"}</dd>
               </dl>
-              <p><a href={href({ page: "assessment", id: loan.assessment_id })}>Assessment behind this loan</a></p>
+              <p>
+                <a href={href({ page: "assessment", id: loan.assessment_id })}>Assessment behind this loan</a> ·{" "}
+                <a href={href({ page: "customer", id: String(loan.application_id) })}>Customer page</a> ·{" "}
+                <a href={href({ page: "statement", id })}>Statement</a>
+              </p>
             </section>
             <section className="card">
               <h2>{loan.terms.product_name}</h2>
@@ -104,7 +108,10 @@ export default function LoanPage({ api, id, canPay, canNote }: Props) {
                       <td>{p.reverses ? `Reversal: ${p.reason}` : p.reference}</td>
                       <td>{p.recorded_by}</td>
                       <td className="num">{money(p.amount)}</td>
-                      <td>{p.reversed ? "Reversed" : canPay && !p.reverses && <button type="button" onClick={() => reverse(p.id)}>Reverse</button>}</td>
+                      <td>
+                        {!p.reverses && <a className="receipt" href={href({ page: "receipt", id: p.id })}>Receipt</a>}
+                        {p.reversed ? " Reversed" : canPay && !p.reverses && <button type="button" onClick={() => reverse(p.id)}>Reverse</button>}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

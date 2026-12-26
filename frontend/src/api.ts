@@ -161,6 +161,72 @@ export interface Reconciliation {
   not_in_statement: { reference: string; amount: number }[];
 }
 
+export interface Heading {
+  lender: string;
+  contact: string;
+  example: boolean;
+  issued_on: string;
+  customer_name: string | null;
+  application_id: number;
+}
+
+export interface ReceiptData extends Heading {
+  number: string;
+  loan_id: string;
+  product_name: string;
+  received_at: string;
+  amount: number;
+  reference: string;
+  method: string;
+  received_by: string;
+  balance_after: number;
+  reversed: boolean;
+}
+
+export interface StatementData extends Heading {
+  product_name: string;
+  agreement_reference: string;
+  disbursed_on: string;
+  principal: number;
+  interest: number;
+  fee: number;
+  total_repayable: number;
+  paid: number;
+  balance: number;
+  arrears: number;
+  days_overdue: number;
+  status: Loan["status"];
+  payments: { date: string; amount: number; balance: number; reference: string; reversal: boolean; reversed: boolean; reason: string | null }[];
+  instalments: { number: number; due: string; amount: number; paid: number }[];
+}
+
+export interface PortfolioReport {
+  from: string;
+  to: string;
+  as_at: string;
+  period: { loans_disbursed: number; disbursed: number; collected: number; interest_income: number; fee_income: number };
+  position: LoanBook["portfolio"] & { par1: number; par90: number };
+  ageing: { label: string; loans: number; principal_outstanding: number }[];
+  products: { product_name: string; loans: number; principal_outstanding: number; arrears: number }[];
+  monthly: { month: string; disbursed: number; collected: number }[];
+}
+
+export interface CustomerSummary {
+  application_id: number;
+  full_name: string | null;
+  phone: string | null;
+  assessments: number;
+  loans: number;
+  last_assessed: string;
+}
+
+export interface Customer {
+  application_id: number;
+  details: { full_name: string; phone: string; recorded_by: string; created_at: string } | null;
+  assessments: Summary[];
+  loans: LoanRecord[];
+}
+
 export interface LoanBook {
   portfolio: { open: number; in_arrears: number; principal_outstanding: number; arrears: number; par30: number };
   loans: Loan[];
@@ -335,6 +401,18 @@ export function createApi(onSignedOut: () => void = () => {}) {
       request<void>(`/v1/payments/${encodeURIComponent(id)}/reversals`, "POST", { reason }),
     addLoanNote: (id: string, kind: LoanNote["kind"], note: string, promised_on: string | null) =>
       request<void>(`/v1/loans/${encodeURIComponent(id)}/notes`, "POST", { kind, note, promised_on }),
+    receipt: (paymentId: string) => request<ReceiptData>(`/v1/payments/${encodeURIComponent(paymentId)}/receipt`),
+    statement: (loanId: string) => request<StatementData>(`/v1/loans/${encodeURIComponent(loanId)}/statement`),
+    portfolio: (from: string, to: string) => {
+      const query = new URLSearchParams();
+      if (from) query.set("from", from);
+      if (to) query.set("to", to);
+      return request<PortfolioReport>(`/v1/reports/portfolio?${query}`);
+    },
+    findCustomers: (text: string) => request<CustomerSummary[]>("/v1/customers/search", "POST", { text }),
+    customer: (id: string) => request<Customer>(`/v1/customers/${encodeURIComponent(id)}`),
+    saveCustomer: (id: string, full_name: string, phone: string) =>
+      request<void>(`/v1/customers/${encodeURIComponent(id)}/details`, "POST", { full_name, phone }),
     mpesa: () => request<{ enabled: boolean; simulated: boolean }>("/v1/mpesa"),
     askToPay: (loanId: string, phone: string, amount: number) =>
       request<void>(`/v1/loans/${encodeURIComponent(loanId)}/mpesa`, "POST", { phone, amount }),

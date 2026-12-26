@@ -26,7 +26,9 @@ export default function Shell({ user, route, onSignOut, children }: Props) {
               {link({ page: "overview" }, "Overview", "overview")}
               {link({ page: "queue" }, "Work queue", "queue")}
               {can("assess") && link({ page: "new" }, "New assessment", "new")}
+              {link({ page: "customers" }, "Customers", "customers")}
               {link({ page: "loans" }, "Loans", "loans")}
+              {link({ page: "reports" }, "Reports", "reports")}
               {link({ page: "monitoring" }, "Monitoring", "monitoring")}
             </>
           )}

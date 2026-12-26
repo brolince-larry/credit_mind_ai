@@ -49,8 +49,10 @@ class Note(Request):
     promised_on: date | None = None
 
 
-def add_lending_routes(app: FastAPI, catalogue: Catalogue, current_user, officer, audit_store) -> None:
-    signed_in = [Depends(current_user)]
+def add_lending_routes(app: FastAPI, catalogue: Catalogue, may, audit_store) -> None:
+    signed_in = [Depends(may("view"))]
+    officer, finance = may("assess"), may("disburse")
+    cashier, collector = may("payments"), may("collect")
 
     def priced(body: QuoteRequest, start: date) -> dict:
         product = catalogue.products.get(body.product_id)
@@ -89,7 +91,7 @@ def add_lending_routes(app: FastAPI, catalogue: Catalogue, current_user, officer
                      "assessment")
 
     @app.post("/v1/offers/{offer_id}/accept", status_code=201)
-    def accept(offer_id: UUID, body: Acceptance, user=Depends(officer), audit=Depends(audit_store)):
+    def accept(offer_id: UUID, body: Acceptance, user=Depends(finance), audit=Depends(audit_store)):
         offer = found(audit.get_offer(offer_id), "offer")
         terms = offer["terms"]
         if terms["catalogue_sha256"] != catalogue.sha256:
@@ -98,6 +100,10 @@ def add_lending_routes(app: FastAPI, catalogue: Catalogue, current_user, officer
         schedule = priced(QuoteRequest(**{k: terms[k] for k in QuoteRequest.model_fields}), today)["schedule"]
         return {"loan_id": audit.disburse(offer_id, user.name, body.agreement_reference,
                                           body.disbursement_reference, schedule, today)}
+
+    @app.get("/v1/offers", dependencies=signed_in)
+    def waiting(audit=Depends(audit_store)):
+        return audit.pending_offers()
 
     @app.get("/v1/loans", dependencies=signed_in)
     def loans(arrears: bool = False, audit=Depends(audit_store)):
@@ -112,17 +118,17 @@ def add_lending_routes(app: FastAPI, catalogue: Catalogue, current_user, officer
         return found(audit.get_loan(loan_id), "loan")
 
     @app.post("/v1/loans/{loan_id}/payments", status_code=201)
-    def pay(loan_id: UUID, body: Payment, user=Depends(officer), audit=Depends(audit_store)):
+    def pay(loan_id: UUID, body: Payment, user=Depends(cashier), audit=Depends(audit_store)):
         if body.reference.startswith("REVERSAL:"):
             raise HTTPException(400, "That reference is reserved.")
         return found(audit.add_payment(loan_id, user.name, body.amount, body.reference), "loan")
 
     @app.post("/v1/payments/{payment_id}/reversals", status_code=201)
-    def reverse(payment_id: UUID, body: Reversal, user=Depends(officer), audit=Depends(audit_store)):
+    def reverse(payment_id: UUID, body: Reversal, user=Depends(cashier), audit=Depends(audit_store)):
         return found(audit.reverse_payment(payment_id, user.name, body.reason), "payment")
 
     @app.post("/v1/loans/{loan_id}/notes", status_code=201)
-    def note(loan_id: UUID, body: Note, user=Depends(officer), audit=Depends(audit_store)):
+    def note(loan_id: UUID, body: Note, user=Depends(collector), audit=Depends(audit_store)):
         if body.kind == "promise" and body.promised_on is None:
             raise HTTPException(400, "A promise to pay needs a date.")
         if not audit.add_loan_note(loan_id, user.name, body.kind, body.note, body.promised_on):

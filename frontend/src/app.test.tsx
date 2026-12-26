@@ -10,6 +10,7 @@ import AssessmentView from "./components/AssessmentView";
 import LoanOffer from "./components/LoanOffer";
 import LoanPage from "./components/LoanPage";
 import Monitoring from "./components/Monitoring";
+import Staff from "./components/Staff";
 
 const record: AssessmentRecord = {
   id: "abc", created_at: "2026-01-02T10:00:00Z", created_by: "alice", application_id: 7,
@@ -90,7 +91,7 @@ describe("signed in", () => {
   const serve = (role: string, routes: Record<string, [number, unknown]> = {}) => {
     asked.length = 0;
     const all: Record<string, [number, unknown]> = {
-      "GET /v1/session": [200, { username: "audrey", role, two_step: false }],
+      "GET /v1/session": [200, { username: "audrey", role, two_step: false, permissions: role === "officer" ? ["assess", "view"] : ["view"] }],
       "GET /v1/overview": [200, overview],
       ...routes,
     };
@@ -168,7 +169,7 @@ describe("account security", () => {
     vi.stubGlobal("fetch", fetch);
     return fetch;
   };
-  const user = { username: "alice", role: "officer", two_step: false } as const;
+  const user = { username: "alice", role: "officer", two_step: false, permissions: ["assess", "view"] as ("assess" | "view")[] } as const;
 
   it("asks for the code only when the server does", async () => {
     const fetch = answers(
@@ -294,7 +295,7 @@ describe("lending", () => {
     const api = createApi();
     api.products = vi.fn().mockResolvedValue(catalogue);
     api.quote = vi.fn().mockResolvedValue({ ...terms, schedule: [] });
-    render(<LoanOffer api={api} record={approvedRecord} canAct onChange={async () => {}} />);
+    render(<LoanOffer api={api} record={approvedRecord} canOffer canDisburse={false} onChange={async () => {}} />);
 
     await userEvent.type(await screen.findByLabelText("Price of the goods (KSh)"), "20000");
     await userEvent.type(screen.getByLabelText(/Term in months/), "6");
@@ -311,7 +312,7 @@ describe("lending", () => {
   it("offers nothing until the application is approved", () => {
     const api = createApi();
     api.products = vi.fn().mockResolvedValue(catalogue);
-    render(<LoanOffer api={api} record={record} canAct onChange={async () => {}} />);
+    render(<LoanOffer api={api} record={record} canOffer canDisburse={false} onChange={async () => {}} />);
     expect(screen.queryByText("Loan offer")).toBeNull();
   });
 
@@ -325,7 +326,7 @@ describe("lending", () => {
     const api = createApi();
     api.loan = vi.fn().mockResolvedValue(loan);
     api.pay = vi.fn().mockResolvedValue(undefined);
-    render(<LoanPage api={api} id="l1" canAct />);
+    render(<LoanPage api={api} id="l1" canPay canNote={false} />);
     await userEvent.type(await screen.findByLabelText("Amount received (KSh)"), "3315.50");
     await userEvent.type(screen.getByLabelText("Payment reference"), "TX123");
     await userEvent.click(screen.getByRole("button", { name: "Record payment" }));
@@ -335,9 +336,44 @@ describe("lending", () => {
   it("lets an auditor look but not post", async () => {
     const api = createApi();
     api.loan = vi.fn().mockResolvedValue(loan);
-    render(<LoanPage api={api} id="l1" canAct={false} />);
+    render(<LoanPage api={api} id="l1" canPay={false} canNote={false} />);
     expect(await screen.findByText("In arrears")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Record payment" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Add note" })).toBeNull();
+  });
+});
+
+describe("staff roles", () => {
+  it("lets finance disburse a saved offer but not make one", async () => {
+    const api = createApi();
+    api.products = vi.fn().mockResolvedValue(catalogue);
+    const offer = {
+      id: "o1", expires_on: "2030-01-01", loan_id: null, terms,
+      affordability: { monthly_instalment: 1, disposable: 2, left_after: 1 },
+    };
+    render(<LoanOffer api={api} record={{ ...approvedRecord, offers: [offer] }} canOffer={false} canDisburse onChange={async () => {}} />);
+    expect(await screen.findByRole("button", { name: /Record acceptance/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Show the cost" })).toBeNull();
+  });
+
+  it("gives an administrator the staff list and no lending pages", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async (path: string) => ({
+      ok: true, status: 200,
+      json: async () => path === "/v1/session"
+        ? { username: "root", role: "admin", two_step: true, permissions: ["staff"] }
+        : [{ username: "fay", role: "finance", active: true, totp_enabled: false, locked: null }],
+    })));
+    render(<App />);
+    expect(await screen.findByText("Finance officer")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Disable" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Loans" })).toBeNull();
+  });
+
+  it("does not offer to disable yourself", async () => {
+    const api = createApi();
+    api.staff = vi.fn().mockResolvedValue([{ username: "root", role: "admin", active: true, totp_enabled: true, locked: null }]);
+    render(<Staff api={api} me="root" />);
+    expect(await screen.findByText("root")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Disable" })).toBeNull();
   });
 });

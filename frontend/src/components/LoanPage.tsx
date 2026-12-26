@@ -8,7 +8,9 @@ import { LOAN_TEXT } from "./Loans";
 
 const NOTE_TEXT: Record<LoanNote["kind"], string> = { contact: "Contact", promise: "Promise to pay", dispute: "Dispute" };
 
-export default function LoanPage({ api, id, canAct }: { api: Api; id: string; canAct: boolean }) {
+interface Props { api: Api; id: string; canPay: boolean; canNote: boolean }
+
+export default function LoanPage({ api, id, canPay, canNote }: Props) {
   const { data: loan, error, reload } = useLoad(() => api.loan(id), id);
   const [payment, setPayment] = useState({ amount: "", reference: "" });
   const [note, setNote] = useState({ kind: "contact" as LoanNote["kind"], note: "", promised_on: "" });
@@ -79,7 +81,7 @@ export default function LoanPage({ api, id, canAct }: { api: Api; id: string; ca
           {problem && <p role="alert" className="error">{problem}</p>}
           <section className="card table-card">
             <h2>Payments</h2>
-            {canAct && loan.status !== "closed" && (
+            {canPay && loan.status !== "closed" && (
               <form onSubmit={pay} className="grid">
                 <label>Amount received (KSh)<input type="number" min="0.01" step="0.01" required value={payment.amount} onChange={(e) => setPayment({ ...payment, amount: e.target.value })} /></label>
                 <label>Payment reference<input required minLength={3} maxLength={100} value={payment.reference} onChange={(e) => setPayment({ ...payment, reference: e.target.value })} /></label>
@@ -96,7 +98,7 @@ export default function LoanPage({ api, id, canAct }: { api: Api; id: string; ca
                       <td>{p.reverses ? `Reversal: ${p.reason}` : p.reference}</td>
                       <td>{p.recorded_by}</td>
                       <td className="num">{money(p.amount)}</td>
-                      <td>{p.reversed ? "Reversed" : canAct && !p.reverses && <button type="button" onClick={() => reverse(p.id)}>Reverse</button>}</td>
+                      <td>{p.reversed ? "Reversed" : canPay && !p.reverses && <button type="button" onClick={() => reverse(p.id)}>Reverse</button>}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -125,7 +127,7 @@ export default function LoanPage({ api, id, canAct }: { api: Api; id: string; ca
                 {n.promised_on && ` (promised by ${n.promised_on})`}
               </p>
             ))}
-            {canAct && (
+            {canNote && (
               <form onSubmit={addNote}>
                 <label>Type
                   <select value={note.kind} onChange={(e) => setNote({ ...note, kind: e.target.value as LoanNote["kind"] })}>

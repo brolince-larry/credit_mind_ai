@@ -20,7 +20,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from creditmind.api.lending import add_lending_routes
 from creditmind.api.limits import RateLimiter
 from creditmind.api.schemas import build_application_model
-from creditmind.auth.service import OFFICER, SESSION_HOURS, AuthService, CodeRequired, User
+from creditmind.auth.roles import OFFICER, PERMISSIONS, ROLES, permissions_of
+from creditmind.auth.service import SESSION_HOURS, AuthService, CodeRequired, User
 from creditmind.auth.totp import setup_uri
 from creditmind.decision.assessment import DEFAULT_MODEL, AssessmentService, model_version
 from creditmind.decision.notice import build_notice, load_settings
@@ -129,12 +130,17 @@ class NoticeRequest(BaseModel):
 
 
 def parse_api_keys(users: str | None, single: str | None) -> dict[str, str]:
-    """'alice:key1,bob:key2' plus an optional single development key."""
+    """'alice:key1,ledger@finance:key2' plus an optional single development key.
+
+    A name without '@role' is a loan officer.
+    """
     keys = {}
     for entry in filter(None, (users or "").split(",")):
         name, separator, key = entry.partition(":")
         if not (separator and name.strip() and key.strip()):
-            raise ValueError("CREDITMIND_API_KEYS must look like name:key,name:key")
+            raise ValueError("CREDITMIND_API_KEYS must look like name:key,name@role:key")
+        if "@" in name and name.strip().partition("@")[2] not in ROLES:
+            raise ValueError(f"Unknown role in CREDITMIND_API_KEYS; use one of {', '.join(ROLES)}.")
         keys[name.strip()] = key.strip()
     if single:
         keys["local-dev"] = single
@@ -178,16 +184,21 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
         if sent:  # scripts and services
             for name, key in api_keys.items():
                 if secrets.compare_digest(sent.encode(), key.encode()):
-                    return User(name, OFFICER)
+                    name, _, role = name.partition("@")
+                    return User(name, role or OFFICER)
         elif auth and (user := auth.user_for(token)):  # people, in a browser
             require_browser_header(request)
             return user
         raise HTTPException(401, "Sign in, or send a valid X-API-Key header.")
 
-    def officer(user: User = Depends(current_user)) -> User:
-        if user.role != OFFICER:
-            raise HTTPException(403, "Your role can view assessments but not create or decide them.")
-        return user
+    def may(permission: str):
+        def check(user: User = Depends(current_user)) -> User:
+            if user.role not in PERMISSIONS[permission]:
+                raise HTTPException(403, "Your role does not allow this.")
+            return user
+        return check
+
+    officer, viewer, administrator = may("assess"), may("view"), may("staff")
 
     def accounts() -> AuthService:
         if auth is None:
@@ -247,7 +258,8 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
         return describe(user)
 
     def describe(user: User) -> dict:
-        return {"username": user.name, "role": user.role, "two_step": user.two_step}
+        return {"username": user.name, "role": user.role, "two_step": user.two_step,
+                "permissions": permissions_of(user.role)}
 
     @app.get("/v1/session")
     def who_am_i(user: User = Depends(current_user)):
@@ -304,7 +316,7 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
             raise HTTPException(400, wrong_password)
         return Response(status_code=204)
 
-    @app.get("/v1/fields", dependencies=[Depends(current_user)])
+    @app.get("/v1/fields", dependencies=[Depends(viewer)])
     def list_fields():
         return {name: "number" if kind is float else "text" for name, kind in fields.items()}
 
@@ -318,17 +330,17 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
         assessment_id = audit.save_assessment(user.name, inputs, result, consent)
         return {"assessment_id": assessment_id} | result
 
-    @app.get("/v1/assessments", dependencies=[Depends(current_user)])
+    @app.get("/v1/assessments", dependencies=[Depends(viewer)])
     def recent_assessments(limit: int = Query(50, ge=1, le=200), awaiting: bool = False,
                            application_id: int | None = Query(None, ge=0, le=2**62),
                            review: bool = False, audit=Depends(audit_store)):
         return audit.list_assessments(limit, awaiting, application_id, review)
 
-    @app.get("/v1/overview", dependencies=[Depends(current_user)])
+    @app.get("/v1/overview", dependencies=[Depends(viewer)])
     def overview(days: int = Query(30, ge=1, le=365), audit=Depends(audit_store)):
         return {"days": days} | audit.overview(days)
 
-    @app.get("/v1/assessments/{assessment_id}", dependencies=[Depends(current_user)])
+    @app.get("/v1/assessments/{assessment_id}", dependencies=[Depends(viewer)])
     def read_assessment(assessment_id: UUID, audit=Depends(audit_store)):
         record = audit.get_assessment(assessment_id)
         if record is None:
@@ -377,7 +389,7 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
             raise HTTPException(404, "No such assessment.")
         return {"recorded": body.outcome}
 
-    @app.get("/v1/monitoring", dependencies=[Depends(current_user)])
+    @app.get("/v1/monitoring", dependencies=[Depends(viewer)])
     def monitoring(days: int = Query(30, ge=1, le=365), audit=Depends(audit_store)):
         report = None
         if reference:
@@ -385,13 +397,25 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
             report = drift.report(reference, records) | {"needed": drift.MIN_RECORDS}
         return {"days": days, "drift": report, "outcomes": outcomes.summarise(audit.outcome_records())}
 
-    @app.get("/v1/register.csv", dependencies=[Depends(current_user)])
+    @app.get("/v1/register.csv", dependencies=[Depends(viewer)])
     def decision_register(audit=Depends(audit_store)):
         return Response(as_csv(audit.register(), REGISTER_COLUMNS), media_type="text/csv",
                         headers={"Content-Disposition": 'attachment; filename="decision-register.csv"'})
 
     catalogue = catalogue or Catalogue.load(PROJECT_ROOT / "config" / "products.toml")
-    add_lending_routes(app, catalogue, current_user, officer, audit_store)
+    add_lending_routes(app, catalogue, may, audit_store)
+
+    @app.get("/v1/staff", dependencies=[Depends(administrator)])
+    def staff(audit=Depends(audit_store)):
+        return audit.list_users()
+
+    @app.post("/v1/staff/{username}/disable", status_code=204)
+    def disable(username: str, user: User = Depends(administrator), audit=Depends(audit_store)):
+        if username == user.name:
+            raise HTTPException(409, "You cannot disable your own account.")
+        if not audit.disable_user(username, user.name):
+            raise HTTPException(404, "No active account of that name.")
+        return Response(status_code=204)
 
     return app
 

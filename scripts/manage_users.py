@@ -1,6 +1,7 @@
 """Manage dashboard accounts (connects as the database owner, via CREDITMIND_DATABASE_URL).
 
-    python scripts/manage_users.py add NAME [--role officer|auditor]
+    python scripts/manage_users.py add NAME [--role officer|finance|collections|auditor|admin]
+    python scripts/manage_users.py set-role NAME --role ROLE
     python scripts/manage_users.py reset-password NAME
     python scripts/manage_users.py disable NAME | enable NAME | list
     python scripts/manage_users.py reset-two-step NAME     for a lost phone
@@ -36,9 +37,9 @@ def new_password_hash() -> str:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("action", choices=["add", "reset-password", "reset-two-step", "disable", "enable", "list"])
+    parser.add_argument("action", choices=["add", "set-role", "reset-password", "reset-two-step", "disable", "enable", "list"])
     parser.add_argument("name", nargs="?")
-    parser.add_argument("--role", choices=ROLES, default=OFFICER)
+    parser.add_argument("--role", choices=ROLES)
     args = parser.parse_args()
 
     url = os.environ.get("CREDITMIND_DATABASE_URL")
@@ -50,15 +51,20 @@ def main():
         for user in store.list_users():
             state = "disabled" if not user["active"] else "locked" if user["locked"] else "active"
             two_step = "two-step" if user["totp_enabled"] else ""
-            print(f"{user['username']:<20} {user['role']:<8} {state:<9} {two_step}")
+            print(f"{user['username']:<20} {user['role']:<12} {state:<9} {two_step}")
         return
     name = (args.name or "").strip().lower()
     if not name:
         raise SystemExit("Give the account name.")
 
     if args.action == "add":
-        if not store.add_user(name, new_password_hash(), args.role):
+        if not store.add_user(name, new_password_hash(), args.role or OFFICER):
             raise SystemExit(f"'{name}' already exists.")
+    elif args.action == "set-role":
+        if not args.role:
+            raise SystemExit("Give --role.")
+        if not store.change_user(name, role=args.role):
+            raise SystemExit(f"No account '{name}'.")
     elif args.action == "reset-two-step":
         if not store.reset_two_step(name):
             raise SystemExit(f"No account '{name}'.")

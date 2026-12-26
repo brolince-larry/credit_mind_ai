@@ -127,7 +127,6 @@ def test_the_api_login_cannot_tamper(store, account):
         "DELETE FROM assessments",
         "ALTER TABLE assessments DISABLE TRIGGER assessments_append_only",
         "DROP TABLE decisions",
-        "UPDATE users SET active = true",
         "UPDATE users SET role = 'officer'",
         "DELETE FROM auth_events",
     ]:

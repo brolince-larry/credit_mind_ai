@@ -9,9 +9,9 @@ The products and prices in `config/products.toml` are **examples**.
    is shown before anything is saved.
 3. Saving the offer also checks affordability: the monthly instalment may use at most half of income left after
    essential expenses and existing loan payments. An unaffordable offer cannot be saved.
-4. After the applicant accepts, the officer records the agreement and disbursement references. The loan and its
-   repayment schedule are created.
-5. Payments are recorded by reference. The **Loans** page shows arrears and portfolio at risk.
+4. After the applicant accepts, a finance officer records the agreement and disbursement references. The loan and
+   its repayment schedule are created.
+5. Finance records payments by reference; collections records contact and promises. The **Loans** page shows arrears and portfolio at risk.
 
 ## Rules that protect the money
 
@@ -21,13 +21,15 @@ The products and prices in `config/products.toml` are **examples**.
 - Sending the same payment reference again does not post twice.
 - Every posting is double-entry, and the database rejects one that does not balance.
 - No offer or loan without an approval, with consent withdrawn, or while a review is open.
+- Two people: whoever approved or offered cannot disburse, and whoever recorded a payment cannot reverse it
+  ([roles](DEPLOYMENT.md#accounts)).
 - A loan cannot exceed the amount assessed, and an applicant has one unrepaid loan at a time.
 - Borrowers cannot be erased with `purge_data.py`, because financial records must be kept.
 
 ## Not done yet
 
 - **No money moves.** Disbursements and payments are recorded by hand. There is no M-PESA connection.
-- One officer can approve, disburse and record payments. Real use needs separate people for these.
+- No amount limits above which a second approval is needed.
 - Deposits are shown in the offer but not collected or recorded.
 - No late fees, early-settlement discount, restructuring or write-off.
 - Income and expenses are self-declared and not verified.

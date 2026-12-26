@@ -8,6 +8,7 @@ export type Route =
   | { page: "account" }
   | { page: "monitoring" }
   | { page: "loans" }
+  | { page: "staff" }
   | { page: "loan"; id: string }
   | { page: "assessment"; id: string };
 
@@ -15,7 +16,7 @@ export function parse(hash: string): Route {
   const [page, id] = hash.replace(/^#\/?/, "").split("/");
   if (page === "queue" && id === "review") return { page, view: "review" };
   if ((page === "assessment" || page === "loan") && id) return { page, id: decodeURIComponent(id) };
-  return page === "queue" || page === "new" || page === "account" || page === "monitoring" || page === "loans" ? { page } : { page: "overview" };
+  return page === "queue" || page === "new" || page === "account" || page === "monitoring" || page === "loans" || page === "staff" ? { page } : { page: "overview" };
 }
 
 export const href = (route: Route) =>

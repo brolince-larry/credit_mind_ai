@@ -198,8 +198,29 @@ export interface Summary {
 
 export interface User {
   username: string;
-  role: "officer" | "auditor";
+  role: Role;
   two_step: boolean;
+  permissions: Permission[];  // decided by the server, which also enforces them
+}
+
+export type Role = "officer" | "finance" | "collections" | "auditor" | "admin";
+export type Permission = "view" | "assess" | "disburse" | "payments" | "collect" | "staff";
+
+export interface Staff {
+  username: string;
+  role: Role;
+  active: boolean;
+  totp_enabled: boolean;
+  locked: boolean | null;
+}
+
+export interface PendingOffer {
+  id: string;
+  assessment_id: string;
+  application_id: number;
+  created_by: string;
+  expires_on: string;
+  terms: Offer["terms"];
 }
 
 export class ApiError extends Error {
@@ -297,6 +318,9 @@ export function createApi(onSignedOut: () => void = () => {}) {
       request<void>(`/v1/payments/${encodeURIComponent(id)}/reversals`, "POST", { reason }),
     addLoanNote: (id: string, kind: LoanNote["kind"], note: string, promised_on: string | null) =>
       request<void>(`/v1/loans/${encodeURIComponent(id)}/notes`, "POST", { kind, note, promised_on }),
+    pendingOffers: () => request<PendingOffer[]>("/v1/offers"),
+    staff: () => request<Staff[]>("/v1/staff"),
+    disableStaff: (username: string) => request<void>(`/v1/staff/${encodeURIComponent(username)}/disable`, "POST"),
     monitoring: () => request<MonitoringData>("/v1/monitoring"),
     recordOutcome: (id: string, outcome: Repayment) => request<void>(`${record(id)}/outcome`, "POST", { outcome }),
     requestReview: (id: string, statement: string) => request<void>(`${record(id)}/reviews`, "POST", { statement }),

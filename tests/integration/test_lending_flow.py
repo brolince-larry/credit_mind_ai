@@ -1,5 +1,6 @@
 """The whole lending journey through the API and a real database."""
 import os
+from datetime import date
 from uuid import uuid4
 
 import psycopg
@@ -11,7 +12,15 @@ from creditmind.storage.postgres import APP_ROLE, PostgresStore, Refused
 
 URL = os.environ.get("CREDITMIND_TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not URL, reason="CREDITMIND_TEST_DATABASE_URL is not set")
-KEY = {"X-API-Key": "k"}
+KEYS = {"alice": "k", "fay@finance": "f", "fred@finance": "f2", "col@collections": "c", "root@admin": "a",
+        "aud@auditor": "r"}
+
+
+def key(value: str) -> dict:
+    return {"X-API-Key": value}
+
+
+KEY, FAY, FRED, COL, ADMIN, AUDITOR = map(key, ["k", "f", "f2", "c", "a", "r"])
 
 
 class StubScoring:
@@ -35,7 +44,7 @@ def store():
 
 @pytest.fixture
 def client(store):
-    return TestClient(create_app(StubService(), {"alice": "k"}, store), headers=KEY)
+    return TestClient(create_app(StubService(), KEYS, store), headers=KEY)
 
 
 def approved(client) -> tuple[str, int]:
@@ -55,7 +64,7 @@ def disburse(client, assessment) -> str:
     offer = client.post(f"/v1/assessments/{assessment}/offers", json=OFFER)
     assert offer.status_code == 201, offer.text
     accepted = client.post(f"/v1/offers/{offer.json()['id']}/accept",
-                           json={"agreement_reference": "AG-1", "disbursement_reference": str(uuid4())})
+                           json={"agreement_reference": "AG-1", "disbursement_reference": str(uuid4())}, headers=FAY)
     assert accepted.status_code == 201, accepted.text
     return accepted.json()["loan_id"]
 
@@ -67,17 +76,19 @@ def test_offer_disburse_pay_and_reverse(client, store):
     reference = str(uuid4())
     body = {"amount": 500_000, "reference": reference}
 
-    paid = client.post(f"/v1/loans/{loan}/payments", json=body).json()
-    again = client.post(f"/v1/loans/{loan}/payments", json=body).json()
+    paid = client.post(f"/v1/loans/{loan}/payments", json=body, headers=FAY).json()
+    again = client.post(f"/v1/loans/{loan}/payments", json=body, headers=FAY).json()
     assert not paid["duplicate"] and again["duplicate"] and again["id"] == paid["id"]
     assert client.get(f"/v1/loans/{loan}").json()["paid"] == 500_000
-    assert client.post(f"/v1/loans/{loan}/payments", json=body | {"amount": 1}).status_code == 409
+    assert client.post(f"/v1/loans/{loan}/payments", json=body | {"amount": 1}, headers=FAY).status_code == 409
     too_much = {"amount": 99_000_000, "reference": str(uuid4())}
-    assert client.post(f"/v1/loans/{loan}/payments", json=too_much).status_code == 409
+    assert client.post(f"/v1/loans/{loan}/payments", json=too_much, headers=FAY).status_code == 409
 
     reverse = f"/v1/payments/{paid['id']}/reversals"
-    assert client.post(reverse, json={"reason": "wrong loan"}).status_code == 201
-    assert client.post(reverse, json={"reason": "wrong loan"}).status_code == 409
+    own = client.post(reverse, json={"reason": "wrong loan"}, headers=FAY)
+    assert own.status_code == 409  # whoever recorded it cannot also reverse it
+    assert client.post(reverse, json={"reason": "wrong loan"}, headers=FRED).status_code == 201
+    assert client.post(reverse, json={"reason": "wrong loan"}, headers=FRED).status_code == 409
     record = client.get(f"/v1/loans/{loan}").json()
     assert record["paid"] == 0 and len(record["payments"]) == 2  # nothing was deleted
 
@@ -128,8 +139,57 @@ def test_database_protects_the_money_records(client, store):
 def test_collections_notes(client):
     loan = disburse(client, approved(client)[0])
     notes = f"/v1/loans/{loan}/notes"
-    assert client.post(notes, json={"kind": "promise", "note": "Will pay"}).status_code == 400  # needs a date
-    assert client.post(notes, json={"kind": "promise", "note": "Will pay", "promised_on": "2030-01-04"}).status_code == 201
-    assert client.post(f"/v1/loans/{uuid4()}/notes", json={"kind": "contact", "note": "x"}).status_code == 404
+    assert client.post(notes, json={"kind": "promise", "note": "Will pay"}, headers=COL).status_code == 400  # needs a date
+    assert client.post(notes, json={"kind": "promise", "note": "Will pay", "promised_on": "2030-01-04"}, headers=COL).status_code == 201
+    assert client.post(f"/v1/loans/{uuid4()}/notes", json={"kind": "contact", "note": "x"}, headers=COL).status_code == 404
     saved = client.get(f"/v1/loans/{loan}").json()["notes"]
-    assert [(n["kind"], n["recorded_by"], n["promised_on"]) for n in saved] == [("promise", "alice", "2030-01-04")]
+    assert [(n["kind"], n["recorded_by"], n["promised_on"]) for n in saved] == [("promise", "col", "2030-01-04")]
+
+
+def test_each_role_can_only_do_its_own_work(client):
+    assessment, applicant = approved(client)
+    offer = client.post(f"/v1/assessments/{assessment}/offers", json=OFFER).json()["id"]
+    accept = f"/v1/offers/{offer}/accept"
+    references = {"agreement_reference": "AG", "disbursement_reference": str(uuid4())}
+    assert offer in [o["id"] for o in client.get("/v1/offers", headers=FAY).json()]
+
+    for who in (KEY, COL, AUDITOR, ADMIN):  # only finance releases money
+        assert client.post(accept, json=references, headers=who).status_code == 403
+    for who in (FAY, COL, AUDITOR, ADMIN):
+        assert client.post(f"/v1/assessments/{assessment}/offers", json=OFFER, headers=who).status_code == 403
+    loan = client.post(accept, json=references, headers=FAY).json()["loan_id"]
+    assert offer not in [o["id"] for o in client.get("/v1/offers", headers=FAY).json()]
+
+    money = {"amount": 100, "reference": str(uuid4())}
+    for who in (KEY, COL, AUDITOR, ADMIN):
+        assert client.post(f"/v1/loans/{loan}/payments", json=money, headers=who).status_code == 403
+    assert client.get("/v1/loans", headers=AUDITOR).status_code == 200
+    for path in ("/v1/loans", "/v1/assessments", f"/v1/loans/{loan}", "/v1/register.csv"):
+        assert client.get(path, headers=ADMIN).status_code == 403  # no lending data for administrators
+    assert client.get("/v1/staff", headers=KEY).status_code == 403
+
+
+def test_approver_cannot_also_disburse(client, store):
+    assessment, _ = approved(client)
+    offer = client.post(f"/v1/assessments/{assessment}/offers", json=OFFER).json()["id"]
+    with pytest.raises(Refused, match="did not decide"):  # even if their role later changes
+        store.disburse(offer, "alice", "AG", str(uuid4()), [], date.today())
+
+
+def test_administrator_can_disable_but_the_api_cannot_enable(client, store):
+    name = f"u{uuid4().hex[:10]}"
+    store.add_user(name, "not-a-real-hash", "finance")
+    assert client.post(f"/v1/staff/{name}/disable", headers=ADMIN).status_code == 204
+    assert client.post(f"/v1/staff/{name}/disable", headers=ADMIN).status_code == 404
+    assert client.post("/v1/staff/root/disable", headers=ADMIN).status_code == 409
+    assert not next(u for u in client.get("/v1/staff", headers=ADMIN).json() if u["username"] == name)["active"]
+
+    store.create_app_role("test-app-password")
+    with psycopg.connect(URL) as connection:
+        connection.execute(f"SET ROLE {APP_ROLE}")
+        with pytest.raises(psycopg.errors.RaiseException, match="command line"):
+            with connection.transaction():
+                connection.execute("UPDATE users SET active = true WHERE username = %s", (name,))
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            with connection.transaction():
+                connection.execute("UPDATE users SET role = 'admin' WHERE username = %s", (name,))

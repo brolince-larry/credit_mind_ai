@@ -81,8 +81,8 @@ assessment and an independent security test. None of these can be written by a d
 | Stage | Contents | State |
 |---|---|---|
 | 1. Lending core | Products, affordability, offers, schedules, ledger, payments, arrears | Built ([details](LENDING.md)) |
-| 2. Staff roles | Separate officer, finance, collections and compliance rights; maker-checker; user administration | Next |
-| 3. M-PESA | Daraja sandbox: STK push, callbacks, reconciliation | Needs Daraja credentials and a public HTTPS address |
+| 2. Staff roles | Officer, finance, collections, auditor and admin rights; two-person rules; staff screen | Built ([roles](DEPLOYMENT.md#accounts)) |
+| 3. M-PESA | Daraja sandbox: STK push, callbacks, reconciliation | Next; needs Daraja credentials and a public HTTPS address |
 | 4. Customer portal | Phone sign-up with OTP, own loans, payments, complaints | Needs an SMS provider |
 | 5. Identity and documents | Verification provider, encrypted document storage | Needs a provider and a data protection assessment |
 | 6. Operations | Migrations, structured logs, backups and restore tests, dependency scanning, alerts | |

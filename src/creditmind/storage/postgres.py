@@ -20,7 +20,7 @@ GRANT USAGE ON SCHEMA public TO {APP_ROLE};
 GRANT SELECT, INSERT ON assessments, decisions TO {APP_ROLE};
 GRANT SELECT ON users TO {APP_ROLE};
 GRANT UPDATE (failed_attempts, locked_until, password_hash, totp_secret, totp_enabled,
-              totp_last_step, recovery_codes) ON users TO {APP_ROLE};
+              totp_last_step, recovery_codes, active) ON users TO {APP_ROLE};
 GRANT SELECT, INSERT, UPDATE, DELETE ON sessions TO {APP_ROLE};
 GRANT INSERT ON auth_events TO {APP_ROLE};
 GRANT SELECT, INSERT ON consent_events, reviews, notices, outcomes TO {APP_ROLE};
@@ -168,17 +168,30 @@ class PostgresStore(LendingStore):
 
         return self._run(work)
 
+    def disable_user(self, username: str, actor: str) -> bool:
+        """What an administrator may do from the dashboard. Ends the user's sessions."""
+        def work(c):
+            changed = c.execute("UPDATE users SET active = false WHERE username = %s AND active RETURNING 1",
+                                (username,)).fetchone()
+            if changed:
+                c.execute("DELETE FROM sessions WHERE username = %s", (username,))
+                c.execute("INSERT INTO auth_events (username, event) VALUES (%s, %s)",
+                          (username, f"account_disabled_by:{actor}"))
+            return bool(changed)
+
+        return self._run(work)
+
     def change_user(self, username: str, *, password_hash: str | None = None,
-                    active: bool | None = None) -> bool:
-        """Reset a password, or enable or disable. Ends the user's sessions."""
+                    active: bool | None = None, role: str | None = None) -> bool:
+        """Reset a password, change a role, or enable or disable. Ends the user's sessions."""
         def work(c):
             changed = c.execute(
-                """UPDATE users SET password_hash = coalesce(%s, password_hash),
+                """UPDATE users SET password_hash = coalesce(%s, password_hash), role = coalesce(%s, role),
                        active = coalesce(%s, active), failed_attempts = 0, locked_until = NULL
                    WHERE username = %s RETURNING username""",
-                (password_hash, active, username)).fetchone()
+                (password_hash, role, active, username)).fetchone()
             if changed:
-                event = ("password_reset" if password_hash else
+                event = ("password_reset" if password_hash else f"role_changed_to:{role}" if role else
                          "account_enabled" if active else "account_disabled")
                 c.execute("DELETE FROM sessions WHERE username = %s", (username,))
                 c.execute("INSERT INTO auth_events (username, event) VALUES (%s, %s)", (username, event))

@@ -78,6 +78,19 @@ class LendingStore:
 
         return self._run(work)
 
+    def pending_offers(self) -> list[dict]:
+        """Saved offers that could still be disbursed: the newest per application."""
+        return self._run(lambda c: c.execute(
+            """SELECT DISTINCT ON (o.application_id) o.id, o.assessment_id, o.application_id, o.created_by,
+                      o.expires_on, o.terms
+               FROM offers o
+               WHERE o.expires_on >= current_date
+                 AND NOT EXISTS (SELECT 1 FROM loans l WHERE l.offer_id = o.id
+                                 OR (l.application_id = o.application_id AND l.created_at > o.created_at))
+                 AND (SELECT decision FROM decisions d WHERE d.assessment_id = o.assessment_id
+                      ORDER BY d.id DESC LIMIT 1) = 'approve'
+               ORDER BY o.application_id, o.created_at DESC""").fetchall())
+
     def get_offer(self, offer_id: UUID) -> dict | None:
         return self._run(lambda c: c.execute("SELECT * FROM offers WHERE id = %s", (offer_id,)).fetchone())
 
@@ -87,6 +100,12 @@ class LendingStore:
             offer = c.execute("SELECT * FROM offers WHERE id = %s", (offer_id,)).fetchone()
             _lock(c, f"application:{offer['application_id']}")
             _must_be_lendable(c, offer["assessment_id"])
+            # two people: whoever approved or offered cannot also release the money
+            if actor == offer["created_by"] or c.execute(
+                    """SELECT 1 FROM decisions d JOIN assessments a ON a.id = d.assessment_id
+                       WHERE a.application_id = %s AND d.decided_by = %s""",
+                    (offer["application_id"], actor)).fetchone():
+                raise Refused("Someone who did not decide or offer this loan must disburse it.")
             if offer["expires_on"] < disbursed_on:
                 raise Refused("The offer has expired. Make a new one.")
             if c.execute("SELECT 1 FROM loans WHERE offer_id = %s", (offer_id,)).fetchone():
@@ -136,6 +155,8 @@ class LendingStore:
             if not payment:
                 return None
             _lock(c, f"loan:{payment['loan_id']}")
+            if payment["recorded_by"] == actor:
+                raise Refused("Someone other than the person who recorded this payment must reverse it.")
             if payment["reverses"]:
                 raise Refused("A reversal cannot be reversed. Record the payment again.")
             if c.execute("SELECT 1 FROM payments WHERE reverses = %s", (payment_id,)).fetchone():

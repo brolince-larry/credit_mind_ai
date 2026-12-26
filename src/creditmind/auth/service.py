@@ -5,10 +5,9 @@ import time
 from dataclasses import dataclass
 
 from creditmind.auth.passwords import hash_password, verify_password
+from creditmind.auth.roles import AUDITOR, OFFICER, ROLES  # noqa: F401 (re-exported)
 from creditmind.auth.totp import matching_step, new_secret
 
-OFFICER, AUDITOR = "officer", "auditor"
-ROLES = (OFFICER, AUDITOR)
 MAX_FAILURES, LOCK_MINUTES = 5, 15
 SESSION_HOURS, IDLE_MINUTES = 8, 30
 RECOVERY_CODES = 8

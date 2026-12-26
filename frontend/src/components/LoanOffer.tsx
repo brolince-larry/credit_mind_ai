@@ -53,11 +53,12 @@ function Acceptance({ api, offer }: { api: Api; offer: Offer }) {
 interface Props {
   api: Api;
   record: AssessmentRecord;
-  canAct: boolean;
+  canOffer: boolean;
+  canDisburse: boolean;
   onChange: () => Promise<void>;
 }
 
-export default function LoanOffer({ api, record, canAct, onChange }: Props) {
+export default function LoanOffer({ api, record, canOffer, canDisburse, onChange }: Props) {
   const { data: catalogue, error: loadError } = useLoad(api.products, "products");
   const [form, setForm] = useState({ product_id: "", amount: "", months: "", frequency: "monthly", income: "", expenses: "", obligations: "" });
   const [quote, setQuote] = useState<Quote>();
@@ -69,7 +70,7 @@ export default function LoanOffer({ api, record, canAct, onChange }: Props) {
   if (loan) {
     return <section className="card"><h2>Loan</h2><p><a href={href({ page: "loan", id: loan.loan_id! })}>Open the loan account</a></p></section>;
   }
-  if (!lendable || !canAct) return null;
+  if (!lendable || !(canOffer || (canDisburse && offer))) return null;
 
   const product = catalogue?.products.find((p) => p.id === form.product_id) ?? catalogue?.products[0];
   const frequency = product?.frequencies.includes(form.frequency as never) ? form.frequency : product?.frequencies.at(-1);
@@ -112,7 +113,7 @@ export default function LoanOffer({ api, record, canAct, onChange }: Props) {
       <h2>Loan offer</h2>
       {loadError && <p role="alert" className="error">{loadError}</p>}
       {catalogue?.example && <p className="hint">Example products and prices, not approved for customers.</p>}
-      {product && (
+      {canOffer && product && (
         <form onSubmit={preview}>
           <div className="grid">
             <label>
@@ -148,7 +149,8 @@ export default function LoanOffer({ api, record, canAct, onChange }: Props) {
             after expenses, leaving {money(offer.affordability.left_after)}.
           </p>
           <p className="hint">Income and expenses are as the applicant stated them; nothing here verifies them.</p>
-          <Acceptance key={offer.id} api={api} offer={offer} />
+          {canDisburse ? <Acceptance key={offer.id} api={api} offer={offer} />
+            : <p>A finance officer records the acceptance and opens the loan.</p>}
         </>
       )}
     </section>

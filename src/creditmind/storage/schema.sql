@@ -217,3 +217,19 @@ CREATE OR REPLACE TRIGGER ledger_entries_append_only
 CREATE OR REPLACE TRIGGER loan_notes_append_only
     BEFORE UPDATE OR DELETE OR TRUNCATE ON loan_notes
     FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();
+
+-- Staff roles (added after the first accounts, so altered in place).
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+ALTER TABLE users ADD CONSTRAINT users_role_check
+    CHECK (role IN ('officer', 'finance', 'collections', 'auditor', 'admin'));
+
+-- The running API may switch an account off, never back on.
+CREATE OR REPLACE FUNCTION api_may_only_disable() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF current_user = 'creditmind_app' AND NEW.active AND NOT OLD.active THEN
+        RAISE EXCEPTION 'accounts are enabled from the command line';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE OR REPLACE TRIGGER users_api_may_only_disable
+    BEFORE UPDATE OF active ON users FOR EACH ROW EXECUTE FUNCTION api_may_only_disable();

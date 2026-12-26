@@ -60,6 +60,11 @@ class MpesaStore:
                VALUES (%s, %s, %s, %s, %s, %s)""",
             (checkout_id, source, result_code, result_desc, receipt, amount)))
 
+    def mpesa_requests_since(self, days: int) -> list[dict]:
+        return self._run(lambda c: c.execute(
+            REQUESTS + " WHERE r.created_at >= now() - make_interval(days => %s) ORDER BY r.created_at DESC",
+            (days,)).fetchall())
+
     def all_payments(self) -> list[dict]:
         return self._run(lambda c: c.execute(
             """SELECT p.reference, p.amount, p.recorded_by,

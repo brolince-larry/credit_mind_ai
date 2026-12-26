@@ -8,9 +8,11 @@ import CustomerPage from "./components/CustomerPage";
 import Customers from "./components/Customers";
 import Dashboard from "./components/Dashboard";
 import { Receipt, Statement } from "./components/Documents";
+import Governance from "./components/Governance";
 import LoanPage from "./components/LoanPage";
 import Loans from "./components/Loans";
 import Monitoring from "./components/Monitoring";
+import Payments from "./components/Payments";
 import Queue from "./components/Queue";
 import Reports from "./components/Reports";
 import Shell from "./components/Shell";
@@ -72,13 +74,17 @@ export default function App() {
       ) : route.page === "customer" ? (
         <CustomerPage key={route.id} api={api} id={route.id} canEdit={can("assess")} />
       ) : route.page === "loans" ? (
-        <Loans api={api} canReconcile={can("payments")} />
+        <Loans api={api} />
       ) : route.page === "loan" ? (
         <LoanPage key={route.id} api={api} id={route.id} canPay={can("payments")} canNote={can("collect")} />
       ) : route.page === "receipt" ? (
         <Receipt key={route.id} api={api} id={route.id} />
       ) : route.page === "statement" ? (
         <Statement key={route.id} api={api} id={route.id} />
+      ) : route.page === "payments" ? (
+        <Payments api={api} canReconcile={can("payments")} />
+      ) : route.page === "governance" ? (
+        <Governance api={api} />
       ) : route.page === "collections" ? (
         <Collections api={api} />
       ) : route.page === "reports" ? (

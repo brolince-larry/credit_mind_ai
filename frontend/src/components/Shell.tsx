@@ -38,9 +38,11 @@ export default function Shell({ user, route, onSignOut, onSearch, badges, childr
               {can("assess") && link({ page: "new" }, "New application", "new")}
               {link({ page: "customers" }, "Customers", "customers")}
               {link({ page: "loans" }, "Loan accounts", "loans")}
+              {link({ page: "payments" }, "Payments", "payments")}
               {link({ page: "collections" }, "Collections", "collections", badges?.overdue)}
               {link({ page: "reports" }, "Reports", "reports")}
               {link({ page: "monitoring" }, "Credit intelligence", "monitoring")}
+              {link({ page: "governance" }, "Fairness & governance", "governance")}
             </>
           )}
           {can("staff") && link({ page: "staff" }, "User management", "staff")}

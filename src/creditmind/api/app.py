@@ -19,9 +19,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from creditmind.api.csv_export import as_csv
 from creditmind.api.customers import add_customer_routes
 from creditmind.api.dashboard import add_dashboard_routes
+from creditmind.api.governance import add_governance_routes
 from creditmind.api.lending import add_lending_routes
 from creditmind.api.limits import RateLimiter
 from creditmind.api.mpesa import add_mpesa_routes
+from creditmind.api.payments import add_payment_routes
+from creditmind.api.portal import add_portal_routes
 from creditmind.api.reports import add_report_routes
 from creditmind.api.schemas import build_application_model
 from creditmind.auth.roles import OFFICER, PERMISSIONS, ROLES, permissions_of
@@ -32,6 +35,7 @@ from creditmind.decision.notice import build_notice, load_settings
 from creditmind.lending.products import Catalogue
 from creditmind.monitoring import drift, outcomes
 from creditmind.mpesa.gateway import load_gateway
+from creditmind.portal.sms import load_sms
 from creditmind.storage.postgres import PostgresStore, Refused, StorageError
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -84,9 +88,9 @@ class Outcome(BaseModel):
     outcome: Literal["repaid", "late", "defaulted"]
 
 
-def load_reference(bundle: Path) -> dict | None:
-    """The monitoring reference, if one was built for exactly this model."""
-    path = Path(bundle) / "monitoring_reference.json"
+def load_reference(bundle: Path, name: str = "monitoring_reference.json") -> dict | None:
+    """A report built from the test data, if it was built for exactly this model."""
+    path = Path(bundle) / name
     if not path.is_file():
         return None
     reference = json.loads(path.read_text(encoding="utf-8"))
@@ -145,7 +149,8 @@ def parse_api_keys(users: str | None, single: str | None) -> dict[str, str]:
 
 def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth: AuthService | None = None,
                cookie_secure: bool = True, docs: bool = True, notice_settings: dict | None = None,
-               reference: dict | None = None, catalogue: Catalogue | None = None, mpesa=None) -> FastAPI:
+               reference: dict | None = None, catalogue: Catalogue | None = None, mpesa=None,
+               fairness: dict | None = None, sms=None) -> FastAPI:
     app = FastAPI(title="CreditMind AI", version="0.5.0", docs_url="/docs" if docs else None,
                   redoc_url=None, openapi_url="/openapi.json" if docs else None)
     # per client address: password checks are expensive and are what gets attacked
@@ -399,8 +404,13 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
     catalogue = catalogue or Catalogue.load(PROJECT_ROOT / "config" / "products.toml")
     add_lending_routes(app, catalogue, may, audit_store)
     add_mpesa_routes(app, mpesa, may, audit_store)
-    add_dashboard_routes(app, may, audit_store, getattr(service, "model_version", "unversioned"),
-                         "off" if mpesa is None else "simulator" if mpesa.simulated else "on")
+    version = getattr(service, "model_version", "unversioned")
+    add_dashboard_routes(app, may, audit_store, version,
+                         "off" if mpesa is None else "simulator" if mpesa.simulated else "on", fairness)
+    add_governance_routes(app, may, audit_store, version, fairness)
+    add_payment_routes(app, may, audit_store)
+    add_portal_routes(app, sms, mpesa, catalogue, audit_store, require_browser_header, limit_password_checks,
+                      cookie_secure)
     add_customer_routes(app, may, audit_store)
     add_report_routes(app, may, audit_store, notice_settings)
 
@@ -420,12 +430,12 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
 
 
 def load_mpesa_settings(path: Path) -> None:
-    """M-PESA lines from .env, for running without containers. Real environment variables win."""
+    """M-PESA and SMS lines from .env, for running without containers. Real environment variables win."""
     if not path.is_file():
         return
     for line in path.read_text(encoding="utf-8").splitlines():
         name, separator, value = line.partition("=")
-        if separator and name.startswith("CREDITMIND_MPESA") and value.strip():
+        if separator and name.startswith(("CREDITMIND_MPESA", "CREDITMIND_SMS")) and value.strip():
             os.environ.setdefault(name.strip(), value.strip())
 
 
@@ -444,6 +454,8 @@ def create_default_app() -> FastAPI:
         docs=os.environ.get("CREDITMIND_DOCS", "on").lower() != "off",
         notice_settings=load_settings(os.environ.get("CREDITMIND_NOTICE", PROJECT_ROOT / "config" / "notice.toml")),
         reference=load_reference(Path(bundle)),
+        fairness=load_reference(Path(bundle), "fairness.json"),
         catalogue=Catalogue.load(os.environ.get("CREDITMIND_PRODUCTS", PROJECT_ROOT / "config" / "products.toml")),
         mpesa=load_gateway(os.environ),
+        sms=load_sms(os.environ),
     )

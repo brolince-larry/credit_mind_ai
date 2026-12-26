@@ -1,0 +1,26 @@
+/* one column, sized for a phone; colours come from the shared styles */
+main.phone { max-width: 440px; padding: 16px 14px 90px; }
+.phone header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+.phone header button { margin: 0; }
+.phone h1 { margin-bottom: 14px; }
+.phone .card { padding: 16px; }
+.phone .wide { width: 100%; margin: 10px 0 0; padding: 12px; }
+.phone .figure { margin: 4px 0; font-size: 30px; }
+.phone progress { appearance: none; width: 100%; height: 8px; border: 0; border-radius: 4px; overflow: hidden; background: var(--line); }
+.phone progress::-webkit-progress-bar { background: var(--line); }
+.phone progress::-webkit-progress-value { background: var(--brand-green); }
+.phone progress::-moz-progress-bar { background: var(--brand-green); }
+.welcome { display: flex; flex-direction: column; gap: 6px; padding-top: 40px; }
+.welcome .brand { font-size: 22px; padding: 0; }
+.welcome h1 { font-size: 26px; margin: 18px 0 0; }
+.line { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.back { margin-bottom: 12px; }
+.rows { list-style: none; padding: 0; margin: 0; }
+.rows li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.rows li:last-child { border-bottom: 0; }
+.rows .hint { display: block; }
+.counts dt { text-transform: capitalize; }
+.tabbar { position: fixed; bottom: 0; left: 0; right: 0; flex-direction: row; justify-content: center; gap: 4px;
+  padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line); }
+.tabbar button { flex: 1; max-width: 140px; margin: 0; border: 0; background: transparent; color: var(--muted); padding: 10px 4px; }
+.tabbar button[aria-pressed="true"] { background: var(--soft); color: var(--accent); }

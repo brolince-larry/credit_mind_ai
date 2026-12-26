@@ -84,7 +84,8 @@ class LendingStore:
         """Saved offers that could still be disbursed: the newest per application."""
         return self._run(lambda c: c.execute(
             """SELECT DISTINCT ON (o.application_id) o.id, o.assessment_id, o.application_id, o.created_by,
-                      o.expires_on, o.terms
+                      o.expires_on, o.terms,
+                      (SELECT accepted_at FROM offer_acceptances x WHERE x.offer_id = o.id) AS accepted_at
                FROM offers o
                WHERE o.expires_on >= current_date
                  AND NOT EXISTS (SELECT 1 FROM loans l WHERE l.offer_id = o.id
@@ -233,6 +234,35 @@ class LendingStore:
             loan["notes"] = c.execute(
                 "SELECT * FROM loan_notes WHERE loan_id = %s ORDER BY id", (loan_id,)).fetchall()
             return loan
+
+        return self._run(work)
+
+    def search_payments(self, days: int, method: str, text: str, limit: int) -> dict:
+        """Newest first. Totals cover everything that matches, not only the rows returned."""
+        like = "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        matching = """
+            SELECT p.id, p.loan_id, p.created_at, p.amount, p.reference, p.recorded_by, p.reverses, p.reason,
+                   l.application_id,
+                   CASE WHEN coalesce(o.mpesa_checkout_id, p.mpesa_checkout_id) IS NULL THEN 'staff'
+                        ELSE 'mpesa' END AS method,
+                   EXISTS (SELECT 1 FROM payments r WHERE r.reverses = p.id) AS reversed,
+                   (SELECT full_name FROM customer_details x WHERE x.application_id = l.application_id
+                    ORDER BY x.id DESC LIMIT 1) AS full_name
+            FROM payments p JOIN loans l ON l.id = p.loan_id LEFT JOIN payments o ON o.id = p.reverses
+            WHERE p.created_at >= now() - make_interval(days => %(days)s)"""
+        query = f"""WITH found AS ({matching}), kept AS (
+                        SELECT * FROM found WHERE (%(method)s = 'all' OR method = %(method)s)
+                        AND (%(text)s = '' OR reference ILIKE %(like)s OR full_name ILIKE %(like)s
+                             OR application_id::text = %(text)s))"""
+        values = {"days": days, "method": method, "text": text, "like": like, "limit": limit}
+
+        def work(c):
+            totals = c.execute(query + """ SELECT count(*) AS count,
+                    coalesce(sum(amount) FILTER (WHERE amount > 0), 0)::bigint AS received,
+                    coalesce(-sum(amount) FILTER (WHERE amount < 0), 0)::bigint AS reversed FROM kept""",
+                               values).fetchone()
+            rows = c.execute(query + " SELECT * FROM kept ORDER BY created_at DESC LIMIT %(limit)s", values).fetchall()
+            return {"totals": totals, "payments": rows}
 
         return self._run(work)
 

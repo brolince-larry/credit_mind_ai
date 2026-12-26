@@ -245,9 +245,27 @@ export interface DashboardData {
   factors: { label: string; contribution: number; share: number }[];
   recent: { id: string; application_id: number; created_at: string; full_name: string | null; amount: number | null; probability: number | null; status: Status; decision: Choice | null }[];
   system: { model_version: string; mpesa: "on" | "simulator" | "off" };
+  fairness_gaps: number | null;  // null until the audit is built
 }
 
 export interface Badges { awaiting: number; reviews: number; overdue: number }
+
+export interface PaymentQuery { days: number; method: "all" | "mpesa" | "staff"; text: string }
+
+export interface PaymentList {
+  totals: { count: number; received: number; reversed: number };
+  payments: { id: string; loan_id: string; application_id: number; full_name: string | null; created_at: string; amount: number; reference: string; recorded_by: string; reverses: string | null; reason: string | null; reversed: boolean; method: "mpesa" | "staff" }[];
+  requests: (MpesaRequest & { loan_id: string; requested_by: string })[];
+}
+
+export interface GovernanceData {
+  model_version: string;
+  days: number;
+  audit: { applicants: number; flagged_share: number; groups: Record<string, { group: string; applicants: number; default_rate: number; false_positive_rate: number; false_negative_rate: number }[]> } | null;
+  gaps: { attribute: string; measure: string; highest: { group: string; rate: number }; lowest: { group: string; rate: number }; material: boolean }[];
+  by_age: { band: string; applications: number; high_risk_share: number | null; approved_share: number | null; too_few: boolean }[];
+  overrides: { flagged_and_decided: number; approved_anyway: number };
+}
 
 export interface CustomerSummary {
   application_id: number;
@@ -342,6 +360,7 @@ export interface PendingOffer {
   created_by: string;
   expires_on: string;
   terms: Offer["terms"];
+  accepted_at: string | null;  // by the customer, in their app
 }
 
 export class ApiError extends Error {
@@ -441,6 +460,8 @@ export function createApi(onSignedOut: () => void = () => {}) {
       request<void>(`/v1/loans/${encodeURIComponent(id)}/notes`, "POST", { kind, note, promised_on, promised_amount }),
     dashboard: (days: number) => request<DashboardData>(`/v1/dashboard?days=${days}`),
     badges: () => request<Badges>("/v1/badges"),
+    payments: (query: PaymentQuery) => request<PaymentList>("/v1/payments/search", "POST", query),
+    governance: (days: number) => request<GovernanceData>(`/v1/governance?days=${days}`),
     collections: () => request<CollectionQueue>("/v1/collections"),
     receipt: (paymentId: string) => request<ReceiptData>(`/v1/payments/${encodeURIComponent(paymentId)}/receipt`),
     statement: (loanId: string) => request<StatementData>(`/v1/loans/${encodeURIComponent(loanId)}/statement`),

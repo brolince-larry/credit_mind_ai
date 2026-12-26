@@ -151,6 +151,7 @@ export default function Dashboard({ api, name, officer }: { api: Api; name: stri
           <div className="board">
             <Trend trend={data.trend} />
             <Risk risk={data.risk} />
+            <div>
             <section className="card">
               <h2>System</h2>
               <dl className="counts">
@@ -160,6 +161,14 @@ export default function Dashboard({ api, name, officer }: { api: Api; name: stri
               <p className="hint model">Model {data.system.model_version.split("@")[0]}</p>
               <p><a href={href({ page: "monitoring" })}>Model monitoring →</a></p>
             </section>
+              <section className="card fairness">
+                <h2>Fairness check</h2>
+                {data.fairness_gaps === null ? <p>The audit has not been built.</p>
+                  : data.fairness_gaps ? <p><span className="status needs_review">Gaps need attention</span></p>
+                  : <p><span className="status enabled">No large gaps in the test</span></p>}
+                <p><a href={href({ page: "governance" })}>View details →</a></p>
+              </section>
+            </div>
           </div>
           <div className="board lower">
             <section className="card table-card recent">

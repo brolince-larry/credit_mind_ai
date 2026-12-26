@@ -23,6 +23,8 @@ loan officer's decision. **It never approves or rejects anyone.**
   ([how it works](docs/LENDING.md))
 - Requests repayments by M-PESA and checks them against the statement ([setup](docs/MPESA.md); simulator included)
 - Finds a customer by name, phone or number and shows their applications, loans and payments
+- Gives customers a phone web app: offers, loans, history and paying by M-PESA ([customer app](docs/CUSTOMER_APP.md))
+- Lists payments, and shows how the model's errors differ by gender and age
 - Keeps a collections queue: overdue loans in the order to call them, with promises kept or broken
 - Prints payment receipts and loan statements, and reports on the portfolio with a CSV export
 - Reports drift in incoming applications ([monitoring](docs/MONITORING.md))
@@ -44,6 +46,7 @@ python scripts/build_clean_dataset.py
 python scripts/build_features.py
 python scripts/train_calibrated.py            # trains and saves the models
 python scripts/build_monitoring_reference.py
+python scripts/build_fairness_report.py       # figures for the fairness page
 python scripts/evaluate_challengers.py         # optional: compare with other models
 ```
 

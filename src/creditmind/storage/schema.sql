@@ -220,6 +220,29 @@ CREATE OR REPLACE TRIGGER loan_notes_append_only
 
 ALTER TABLE loan_notes ADD COLUMN IF NOT EXISTS promised_amount bigint CHECK (promised_amount > 0);
 
+-- The customer app. A code or session is only ever for a phone recorded by staff.
+CREATE TABLE IF NOT EXISTS customer_codes (
+    id         bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    phone      text        NOT NULL,
+    code_hash  text        NOT NULL,
+    expires_at timestamptz NOT NULL,
+    attempts   int         NOT NULL DEFAULT 0,
+    used       boolean     NOT NULL DEFAULT false
+);
+CREATE TABLE IF NOT EXISTS customer_sessions (
+    token_hash text        PRIMARY KEY,
+    phone      text        NOT NULL,
+    expires_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS offer_acceptances (
+    offer_id    uuid        PRIMARY KEY REFERENCES offers (id),
+    accepted_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE OR REPLACE TRIGGER offer_acceptances_append_only
+    BEFORE UPDATE OR DELETE OR TRUNCATE ON offer_acceptances
+    FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();
+
 -- Staff roles (added after the first accounts, so altered in place).
 ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
 ALTER TABLE users ADD CONSTRAINT users_role_check

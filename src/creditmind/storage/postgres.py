@@ -13,6 +13,7 @@ from psycopg_pool import ConnectionPool
 from creditmind.storage.customers import CustomerStore
 from creditmind.storage.errors import Refused, StorageError
 from creditmind.storage.lending import LendingStore
+from creditmind.storage.portal import PortalStore
 from creditmind.storage.mpesa import MpesaStore
 
 SCHEMA = Path(__file__).with_name("schema.sql")
@@ -30,7 +31,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON sessions TO {APP_ROLE};
 GRANT INSERT ON auth_events TO {APP_ROLE};
 GRANT SELECT, INSERT ON consent_events, reviews, notices, outcomes TO {APP_ROLE};
 GRANT SELECT, INSERT ON offers, loans, payments, ledger_entries, loan_notes TO {APP_ROLE};
-GRANT SELECT, INSERT ON mpesa_requests, mpesa_events, customer_details TO {APP_ROLE};
+GRANT SELECT, INSERT ON mpesa_requests, mpesa_events, customer_details, offer_acceptances TO {APP_ROLE};
+GRANT SELECT, INSERT, UPDATE, DELETE ON customer_codes, customer_sessions TO {APP_ROLE};
 """
 
 
@@ -65,7 +67,7 @@ def close_pools() -> None:
             _pools.popitem()[1].close()
 
 
-class PostgresStore(LendingStore, MpesaStore, CustomerStore):
+class PostgresStore(LendingStore, MpesaStore, CustomerStore, PortalStore):
 
     def __init__(self, url: str):
         self.url = url
@@ -395,6 +397,17 @@ class PostgresStore(LendingStore, MpesaStore, CustomerStore):
                    FROM assessments a WHERE a.created_at >= now() - make_interval(days => %s)
                    ORDER BY a.application_id, a.created_at DESC) latest
                ORDER BY created_at DESC""", (days,)).fetchall())
+
+    def governance_assessments(self, days: int) -> list[dict]:
+        """The latest assessment of each application in the period: age, score and decision only."""
+        return self._run(lambda c: c.execute(
+            """SELECT DISTINCT ON (a.application_id) a.status,
+                      (a.result -> 'model' ->> 'probability_of_default')::float AS probability,
+                      -(a.inputs ->> 'DAYS_BIRTH')::float / 365.25 AS age,
+                      (SELECT d.decision FROM decisions d WHERE d.assessment_id = a.id
+                       ORDER BY d.id DESC LIMIT 1) AS decision
+               FROM assessments a WHERE a.created_at >= now() - make_interval(days => %s)
+               ORDER BY a.application_id, a.created_at DESC""", (days,)).fetchall())
 
     def monitoring_records(self, model_version: str, days: int) -> list[dict]:
         """The latest assessment of each application, so retries do not count twice."""

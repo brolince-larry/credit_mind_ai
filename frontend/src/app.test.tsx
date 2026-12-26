@@ -10,6 +10,8 @@ import AssessmentView from "./components/AssessmentView";
 import LoanOffer from "./components/LoanOffer";
 import CustomerPage from "./components/CustomerPage";
 import Customers from "./components/Customers";
+import Governance from "./components/Governance";
+import Payments from "./components/Payments";
 import Dashboard from "./components/Dashboard";
 import Collections from "./components/Collections";
 import LoanPage from "./components/LoanPage";
@@ -88,7 +90,7 @@ const dashboardData = {
   days: 30, kpis: { applications: kpi, approved: kpi, disbursed: { ...kpi, value: 500_000 }, at_risk: kpi },
   trend: [{ month: "2026-03", yield: 0.18, par30: 0.04 }], risk: { low: 3, medium: 0, high: 1 },
   factors: [{ label: "Credit to income", contribution: 0.34, share: 0.5 }], recent: [],
-  system: { model_version: "m@1", mpesa: "off" as const },
+  system: { model_version: "m@1", mpesa: "off" as const }, fairness_gaps: null,
 };
 
 const overview = {
@@ -540,5 +542,36 @@ describe("dashboard", () => {
     expect(screen.queryByRole("link", { name: "New application" })).toBeNull();
     await userEvent.selectOptions(screen.getByLabelText("Period"), "90");
     expect(api.dashboard).toHaveBeenLastCalledWith(90);
+  });
+});
+
+describe("payments and governance", () => {
+  const found = { totals: { count: 1, received: 100_000, reversed: 0 }, requests: [], payments: [{ id: "p1", loan_id: "l1", application_id: 7, full_name: "Amina Otieno", created_at: "2026-01-02T10:00:00Z", amount: 100_000, reference: "QK1", recorded_by: "fay", reverses: null, reason: null, reversed: false, method: "mpesa" as const }] };
+
+  it("filters payments and offers reconciliation only to finance", async () => {
+    const api = createApi();
+    api.payments = vi.fn().mockResolvedValue(found);
+    render(<Payments api={api} canReconcile={false} />);
+    expect((await screen.findByRole("link", { name: "Receipt" })).getAttribute("href")).toBe("#/receipt/p1");
+    await userEvent.click(screen.getByRole("button", { name: "M-PESA" }));
+    expect(api.payments).toHaveBeenLastCalledWith({ days: 30, method: "mpesa", text: "" });
+    expect(screen.queryByLabelText("Statement file (CSV)")).toBeNull();
+  });
+
+  const governance = { model_version: "m@1", days: 90, audit: null, gaps: [], by_age: [], overrides: { flagged_and_decided: 0, approved_anyway: 0 } };
+
+  it("claims nothing when the audit is missing, and lists gaps when there are some", async () => {
+    const api = createApi();
+    api.governance = vi.fn().mockResolvedValue(governance);
+    const { unmount } = render(<Governance api={api} />);
+    expect(await screen.findByText(/has not been built/)).toBeTruthy();
+    expect(screen.queryByText(/No large gaps/)).toBeNull();
+    unmount();
+
+    api.governance = vi.fn().mockResolvedValue({ ...governance, audit: { applicants: 100, flagged_share: 0.1, groups: { gender: [], age: [] } },
+      gaps: [{ attribute: "gender", measure: "wrongly flagged", highest: { group: "Men", rate: 0.106 }, lowest: { group: "Women", rate: 0.067 }, material: true }] });
+    render(<Governance api={api} />);
+    expect(await screen.findByText("Gaps need attention.")).toBeTruthy();
+    expect(screen.getByText(/10.6% for Men against 6.7% for Women/)).toBeTruthy();
   });
 });

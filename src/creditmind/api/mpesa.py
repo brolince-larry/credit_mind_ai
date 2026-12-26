@@ -41,6 +41,31 @@ class HideCallbackToken(logging.Filter):
         return True
 
 
+def receive(audit, gateway, payload: dict) -> None:
+    event = service.parse_callback(payload)
+    request = event and audit.mpesa_request(event["checkout_id"])
+    if not request:
+        log.warning("Ignored an M-PESA confirmation that matches no request.")
+        return
+    audit.add_mpesa_event(event["checkout_id"], "callback", event["result_code"], event["result_desc"],
+                          event["receipt"], event["amount"])
+    service.settle(audit, gateway, event["checkout_id"])
+
+
+def simulate_payment(audit, gateway, request: dict, pays: bool) -> str:
+    """Stand in for the customer and for M-PESA. Simulator only; callers check that."""
+    checkout_id = request["checkout_request_id"]
+    gateway.outcomes[checkout_id] = 0 if pays else 1032
+    answer = {"CheckoutRequestID": checkout_id, "ResultCode": gateway.outcomes[checkout_id],
+              "ResultDesc": "Simulated: paid" if pays else "Simulated: cancelled by the customer"}
+    if pays:
+        answer["CallbackMetadata"] = {"Item": [
+            {"Name": "Amount", "Value": request["amount"] / 100},
+            {"Name": "MpesaReceiptNumber", "Value": "SIM" + secrets.token_hex(5).upper()}]}
+    receive(audit, gateway, {"Body": {"stkCallback": answer}})
+    return service.status(audit.mpesa_request(checkout_id))
+
+
 def add_mpesa_routes(app: FastAPI, gateway, may, audit_store) -> None:
     viewer, cashier = may("view"), may("payments")
     logging.getLogger("uvicorn.access").addFilter(HideCallbackToken())
@@ -55,16 +80,6 @@ def add_mpesa_routes(app: FastAPI, gateway, may, audit_store) -> None:
         if request is None:
             raise HTTPException(404, "No such request.")
         return request
-
-    def receive(audit, payload: dict) -> None:
-        event = service.parse_callback(payload)
-        request = event and audit.mpesa_request(event["checkout_id"])
-        if not request:
-            log.warning("Ignored an M-PESA confirmation that matches no request.")
-            return
-        audit.add_mpesa_event(event["checkout_id"], "callback", event["result_code"], event["result_desc"],
-                              event["receipt"], event["amount"])
-        service.settle(audit, gateway, event["checkout_id"])
 
     @app.get("/v1/mpesa", dependencies=[Depends(viewer)])
     def mpesa_status():
@@ -97,22 +112,13 @@ def add_mpesa_routes(app: FastAPI, gateway, may, audit_store) -> None:
                  mpesa=Depends(connected)):
         if not mpesa.simulated:
             raise HTTPException(404, "Only the simulator can do this.")
-        request = known(audit, checkout_id)
-        mpesa.outcomes[checkout_id] = 0 if body.pays else 1032
-        answer = {"CheckoutRequestID": checkout_id, "ResultCode": mpesa.outcomes[checkout_id],
-                  "ResultDesc": "Simulated: paid" if body.pays else "Simulated: cancelled by the customer"}
-        if body.pays:
-            answer["CallbackMetadata"] = {"Item": [
-                {"Name": "Amount", "Value": request["amount"] / 100},
-                {"Name": "MpesaReceiptNumber", "Value": "SIM" + secrets.token_hex(5).upper()}]}
-        receive(audit, {"Body": {"stkCallback": answer}})
-        return {"status": service.status(audit.mpesa_request(checkout_id))}
+        return {"status": simulate_payment(audit, mpesa, known(audit, checkout_id), body.pays)}
 
     @app.post("/mpesa/callback/{token}", include_in_schema=False)
     def callback(token: str, payload: dict, audit=Depends(audit_store), mpesa=Depends(connected)):
         if not secrets.compare_digest(token.encode(), mpesa.token.encode()):
             raise HTTPException(404, "Not Found")
-        receive(audit, payload)
+        receive(audit, mpesa, payload)
         return ACCEPTED
 
     @app.post("/v1/reconciliation", dependencies=[Depends(viewer)])

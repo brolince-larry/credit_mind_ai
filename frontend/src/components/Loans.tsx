@@ -3,11 +3,10 @@ import type { Api } from "../api";
 import { money, percent } from "../format";
 import { href } from "../router";
 import { useLoad } from "../useLoad";
-import { Reconcile } from "./Mpesa";
 
 export const LOAN_TEXT = { active: "Up to date", in_arrears: "In arrears", closed: "Repaid" };
 
-export default function Loans({ api, canReconcile }: { api: Api; canReconcile: boolean }) {
+export default function Loans({ api }: { api: Api }) {
   const [arrears, setArrears] = useState(false);
   const { data, error } = useLoad(() => api.loans(arrears), String(arrears));
   const totals = data?.portfolio;
@@ -29,12 +28,12 @@ export default function Loans({ api, canReconcile }: { api: Api; canReconcile: b
         <section className="card table-card">
           <h2>Offers waiting for disbursement</h2>
           <table>
-            <thead><tr><th>Applicant</th><th>Product</th><th>Offered by</th><th>Valid until</th><th className="num">Amount lent</th></tr></thead>
+            <thead><tr><th>Applicant</th><th>Product</th><th>Offered by</th><th>Customer</th><th>Valid until</th><th className="num">Amount lent</th></tr></thead>
             <tbody>
               {waiting.map((offer) => (
                 <tr key={offer.id}>
                   <td><a href={href({ page: "assessment", id: offer.assessment_id })}>{offer.application_id}</a></td>
-                  <td>{offer.terms.product_name}</td><td>{offer.created_by}</td><td>{offer.expires_on}</td>
+                  <td>{offer.terms.product_name}</td><td>{offer.created_by}</td><td>{offer.accepted_at ? "Accepted" : "–"}</td><td>{offer.expires_on}</td>
                   <td className="num">{money(offer.terms.principal)}</td>
                 </tr>
               ))}
@@ -71,7 +70,6 @@ export default function Loans({ api, canReconcile }: { api: Api; canReconcile: b
           )}
         </section>
       )}
-      {canReconcile && <Reconcile api={api} />}
     </>
   );
 }

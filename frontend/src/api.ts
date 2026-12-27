@@ -1,3 +1,4 @@
+import type { AssistantMode } from "./components/Assistant";
 export type Status = "needs_review" | "no_policy_issues";
 export type Choice = "approve" | "decline" | "refer";
 
@@ -490,6 +491,8 @@ export function createApi(onSignedOut: () => void = () => {}) {
     customer: (id: string) => request<Customer>(`/v1/customers/${encodeURIComponent(id)}`),
     checkIdentity: (id: string, body: IdentityCheck) =>
       request<void>(`/v1/customers/${encodeURIComponent(id)}/identity`, "POST", body),
+    assistant: () => request<{ mode: AssistantMode }>("/v1/assistant"),
+    ask: (id: string, question: string) => request<{ answer: string }>(`${record(id)}/ask`, "POST", { question }),
     saveCustomer: (id: string, full_name: string, phone: string) =>
       request<void>(`/v1/customers/${encodeURIComponent(id)}/details`, "POST", { full_name, phone }),
     mpesa: () => request<{ enabled: boolean; simulated: boolean }>("/v1/mpesa"),

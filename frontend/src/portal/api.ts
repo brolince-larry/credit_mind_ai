@@ -1,7 +1,10 @@
+import type { AssistantMode } from "../components/Assistant";
+
 export interface Me {
   name: string;
   phone: string;
   verified: boolean;
+  assistant: AssistantMode;
   loans: { id: string; product_name: string; total: number; paid: number; balance: number; arrears: number; next_due: { due: string; amount: number } | null; status: "active" | "in_arrears" | "closed" }[];
   offers: { id: string; expires_on: string; accepted: boolean; product_name: string; principal: number; deposit: number; instalment: number; frequency: string; months: number; total_repayable: number; interest: number; fee: number }[];
   products: { example: boolean; products: { id: string; name: string; deposit_share: number; min_months: number; max_months: number }[] };
@@ -50,6 +53,7 @@ export function createPortalApi(onSignedOut: () => void = () => {}) {
     pay: (loan: string, amount: number) => request<void>(`/loans/${id(loan)}/pay`, "POST", { amount }),
     check: (checkout: string) => request<void>(`/mpesa/${id(checkout)}/check`, "POST"),
     simulate: (checkout: string, pays: boolean) => request<void>(`/mpesa/${id(checkout)}/simulate`, "POST", { pays }),
+    ask: (question: string) => request<{ answer: string }>("/ask", "POST", { question }),
     accept: (offer: string) => request<void>(`/offers/${id(offer)}/accept`, "POST"),
   };
 }

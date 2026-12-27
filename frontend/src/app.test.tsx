@@ -161,6 +161,21 @@ describe("signed in", () => {
     expect(screen.getByRole("button", { name: "Review requested" }).getAttribute("aria-pressed")).toBe("true");
   });
 
+  it("asks the assistant about an assessment", async () => {
+    serve("officer", {
+      "GET /v1/assessments/abc": [200, record],
+      "GET /v1/assistant": [200, { mode: "preview" }],
+      "POST /v1/assessments/abc/ask": [200, { answer: "The loan is large for the income." }],
+      "GET /v1/products": [200, { example: true, products: [] }],
+      "GET /v1/mpesa": [200, { enabled: false, simulated: false }],
+    });
+    window.location.hash = "#/assessment/abc";
+    render(<App />);
+    await userEvent.type(await screen.findByLabelText("Your question"), "Why?");
+    await userEvent.click(screen.getByRole("button", { name: "Ask" }));
+    expect(await screen.findByText("The loan is large for the income.")).toBeTruthy();
+  });
+
   it("returns to sign-in when the session has ended", async () => {
     serve("officer", { [awaiting]: [401, { detail: "Sign in." }] });
     window.location.hash = "#/queue";

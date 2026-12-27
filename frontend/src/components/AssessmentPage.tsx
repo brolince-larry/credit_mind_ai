@@ -2,6 +2,7 @@ import type { Api } from "../api";
 import { href } from "../router";
 import { useLoad } from "../useLoad";
 import ApplicantRights from "./ApplicantRights";
+import Assistant from "./Assistant";
 import AssessmentView from "./AssessmentView";
 import LoanOffer from "./LoanOffer";
 
@@ -9,6 +10,7 @@ interface Props { api: Api; id: string; canDecide: boolean; canDisburse: boolean
 
 export default function AssessmentPage({ api, id, canDecide, canDisburse }: Props) {
   const { data: record, error, reload } = useLoad(() => api.read(id), id);
+  const { data: assistant } = useLoad(api.assistant, "assistant");
 
   return (
     <>
@@ -23,6 +25,10 @@ export default function AssessmentPage({ api, id, canDecide, canDisburse }: Prop
             await api.decide(id, choice, reason);
             await reload();
           } : undefined} />
+          {!record.consent_withdrawn && (
+            <Assistant key={id} mode={assistant?.mode ?? "off"} title="Ask about this assessment" ask={(question) => api.ask(id, question)}
+              examples={["Why does this need review?", "What raised the risk estimate?"]} />
+          )}
           <LoanOffer api={api} record={record} canOffer={canDecide} canDisburse={canDisburse} onChange={reload} />
           <ApplicantRights api={api} record={record} canAct={canDecide} onChange={reload} />
         </>

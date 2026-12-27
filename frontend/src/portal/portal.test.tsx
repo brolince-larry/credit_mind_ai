@@ -6,6 +6,7 @@ import Portal from "./Portal";
 
 const me: Me = {
   name: "Amina Otieno", phone: "2547*****678", verified: false, mpesa: { enabled: true, simulated: true },
+  assistant: "off",
   loans: [{ id: "l1", product_name: "Phone", total: 1_989_000, paid: 0, balance: 1_989_000, arrears: 0, next_due: { due: "2026-02-01", amount: 331_400 }, status: "active" }],
   offers: [{ id: "o1", expires_on: "2026-02-01", accepted: false, product_name: "Solar", principal: 500_000, deposit: 0, instalment: 90_000, frequency: "monthly", months: 6, total_repayable: 540_000, interest: 40_000, fee: 0 }],
   products: { example: true, products: [] },
@@ -43,5 +44,18 @@ describe("customer app", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Offers (1)" }));
     await userEvent.click(screen.getByRole("button", { name: "Accept offer" }));
     expect(api.accept).toHaveBeenCalledWith("o1");
+    expect(screen.queryByRole("button", { name: "Help" })).toBeNull(); // the assistant is off
+  });
+
+  it("answers a question on the help tab", async () => {
+    const api = createPortalApi();
+    api.me = vi.fn().mockResolvedValue({ ...me, assistant: "gemini" });
+    api.ask = vi.fn().mockResolvedValue({ answer: "On 1 February." });
+    render(<Portal api={api} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Help" }));
+    expect(screen.getByText(/Google's AI/)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "When is my next payment?" }));
+    expect(api.ask).toHaveBeenCalledWith("When is my next payment?");
+    expect(await screen.findByText("On 1 February.")).toBeTruthy();
   });
 });

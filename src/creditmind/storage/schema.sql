@@ -327,3 +327,27 @@ CREATE INDEX IF NOT EXISTS customer_details_latest ON customer_details (applicat
 CREATE OR REPLACE TRIGGER customer_details_append_only
     BEFORE UPDATE OR DELETE OR TRUNCATE ON customer_details
     FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();
+
+-- Questions to the assistant, saved before they are asked, and what came back.
+CREATE TABLE IF NOT EXISTS assistant_questions (
+    id             bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    created_at     timestamptz NOT NULL DEFAULT now(),
+    asked_by       text        NOT NULL,
+    application_id bigint,
+    assessment_id  uuid,
+    question       text        NOT NULL
+);
+CREATE INDEX IF NOT EXISTS assistant_questions_recent ON assistant_questions (created_at);
+CREATE TABLE IF NOT EXISTS assistant_answers (
+    question_id    bigint      PRIMARY KEY REFERENCES assistant_questions (id),
+    created_at     timestamptz NOT NULL DEFAULT now(),
+    model          text        NOT NULL,
+    answer         text        NOT NULL
+);
+
+CREATE OR REPLACE TRIGGER assistant_questions_append_only
+    BEFORE UPDATE OR DELETE OR TRUNCATE ON assistant_questions
+    FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();
+CREATE OR REPLACE TRIGGER assistant_answers_append_only
+    BEFORE UPDATE OR DELETE OR TRUNCATE ON assistant_answers
+    FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();

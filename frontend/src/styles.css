@@ -333,3 +333,8 @@ select.period { width: auto !important; margin: 0 !important; }
 .button.purple { background: #6246c4; border-color: #6246c4; color: #fff; }
 .trend .legend, .trend .chart { --first: #1769aa; --second: #c2660c; }
 @media (prefers-color-scheme: dark) { .trend .legend, .trend .chart { --first: #3987e5; --second: #c98a10; } }
+
+.assistant .turn { border-top: 1px solid var(--line); padding-top: 4px; }
+.assistant .answer { white-space: pre-line; overflow-wrap: anywhere; }
+.assistant .examples { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.assistant form button { margin-top: 10px; }

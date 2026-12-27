@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import Assistant from "../components/Assistant";
 import { Brand } from "../components/Icon";
 import { money, toCents } from "../format";
 import { useLoad } from "../useLoad";
@@ -146,7 +147,7 @@ function Loan({ api, id, mpesa, onBack }: { api: PortalApi; id: string; mpesa: M
   );
 }
 
-type Tab = "loans" | "offers" | "products";
+type Tab = "loans" | "offers" | "products" | "help";
 
 function Home({ api, onSignOut }: { api: PortalApi; onSignOut: () => void }) {
   const { data: me, error, reload } = useLoad(api.me, "me");
@@ -217,8 +218,12 @@ function Home({ api, onSignOut }: { api: PortalApi; onSignOut: () => void }) {
               <p className="hint">To apply, visit a loan officer.</p>
             </>
           )}
+          <div hidden={tab !== "help"}>
+            <Assistant mode={me.assistant} title="Ask a question" ask={api.ask}
+              examples={["What did my decision letter say?", "When is my next payment?"]} />
+          </div>
           <nav className="tabbar" aria-label="Sections">
-            {([["loans", "My loans"], ["offers", me.offers.length ? `Offers (${me.offers.length})` : "Offers"], ["products", "Products"]] as const).map(([value, text]) => (
+            {([["loans", "My loans"], ["offers", me.offers.length ? `Offers (${me.offers.length})` : "Offers"], ["products", "Products"], ...(me.assistant === "preview" || me.assistant === "gemini" ? [["help", "Help"] as const] : [])] as const).map(([value, text]) => (
               <button key={value} type="button" aria-pressed={tab === value} onClick={() => setTab(value)}>{text}</button>
             ))}
           </nav>

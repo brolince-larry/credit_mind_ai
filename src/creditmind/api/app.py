@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyCookie, APIKeyHeader
 from pydantic import BaseModel, ConfigDict, Field
 
+from creditmind.api.assistant import DAILY_LIMIT, add_assistant_routes
 from creditmind.api.csv_export import as_csv
 from creditmind.api.customers import add_customer_routes
 from creditmind.api.dashboard import add_dashboard_routes
@@ -28,6 +29,7 @@ from creditmind.api.payments import add_payment_routes
 from creditmind.api.portal import add_portal_routes
 from creditmind.api.reports import add_report_routes
 from creditmind.api.schemas import build_application_model
+from creditmind.assistant.providers import load_assistant
 from creditmind.auth.roles import OFFICER, PERMISSIONS, ROLES, permissions_of
 from creditmind.auth.service import SESSION_HOURS, AuthService, CodeRequired, User
 from creditmind.auth.totp import setup_uri
@@ -152,7 +154,7 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
                cookie_secure: bool = True, docs: bool = True, notice_settings: dict | None = None,
                reference: dict | None = None, catalogue: Catalogue | None = None, mpesa=None,
                fairness: dict | None = None, sms=None, id_key: str | None = None,
-               require_id: bool = False) -> FastAPI:
+               require_id: bool = False, assistant=None, assistant_daily: int = DAILY_LIMIT) -> FastAPI:
     app = FastAPI(title="CreditMind AI", version="0.5.0", docs_url="/docs" if docs else None,
                   redoc_url=None, openapi_url="/openapi.json" if docs else None)
     # per client address: password checks are expensive and are what gets attacked
@@ -413,7 +415,8 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
     add_governance_routes(app, may, audit_store, version, fairness)
     add_payment_routes(app, may, audit_store)
     add_portal_routes(app, sms, mpesa, catalogue, audit_store, require_browser_header, limit_password_checks,
-                      cookie_secure)
+                      cookie_secure, assistant, assistant_daily)
+    add_assistant_routes(app, assistant, assistant_daily, may, audit_store)
     add_customer_routes(app, may, audit_store)
     add_report_routes(app, may, audit_store, notice_settings)
 
@@ -433,12 +436,13 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
 
 
 def load_mpesa_settings(path: Path) -> None:
-    """M-PESA, SMS and ID-check lines from .env, for running without containers. Real environment variables win."""
+    """M-PESA, SMS, ID-check and assistant lines from .env, for running without containers. Real environment variables win."""
     if not path.is_file():
         return
     for line in path.read_text(encoding="utf-8").splitlines():
         name, separator, value = line.partition("=")
-        if separator and name.startswith(("CREDITMIND_MPESA", "CREDITMIND_SMS", "CREDITMIND_ID_KEY", "CREDITMIND_REQUIRE_ID")) and value.strip():
+        if separator and name.startswith(("CREDITMIND_MPESA", "CREDITMIND_SMS", "CREDITMIND_ID_KEY", "CREDITMIND_REQUIRE_ID",
+                                        "CREDITMIND_ASSISTANT", "GEMINI_API_KEY")) and value.strip():
             os.environ.setdefault(name.strip(), value.strip())
 
 
@@ -461,6 +465,8 @@ def create_default_app() -> FastAPI:
         catalogue=Catalogue.load(os.environ.get("CREDITMIND_PRODUCTS", PROJECT_ROOT / "config" / "products.toml")),
         mpesa=load_gateway(os.environ),
         sms=load_sms(os.environ),
+        assistant=load_assistant(os.environ),
+        assistant_daily=int(os.environ.get("CREDITMIND_ASSISTANT_DAILY") or DAILY_LIMIT),
         id_key=os.environ.get("CREDITMIND_ID_KEY"),
         # on unless switched off: money should not leave for someone nobody has identified
         require_id=os.environ.get("CREDITMIND_REQUIRE_ID", "true").lower() != "false",

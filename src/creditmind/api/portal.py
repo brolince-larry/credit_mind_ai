@@ -9,7 +9,9 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.security import APIKeyCookie
 from pydantic import BaseModel, ConfigDict, Field
 
+from creditmind.api.assistant import CUSTOMER_DAILY_LIMIT, Question, answer, switched_on
 from creditmind.api.mpesa import simulate_payment
+from creditmind.assistant import facts
 from creditmind.lending import reports
 from creditmind.mpesa import service
 from creditmind.mpesa.gateway import GatewayError
@@ -40,7 +42,7 @@ class Pays(Body):
 
 
 def add_portal_routes(app: FastAPI, sms, mpesa, catalogue, audit_store, browser_header, limit,
-                      cookie_secure: bool) -> None:
+                      cookie_secure: bool, assistant=None, daily_limit: int = 0) -> None:
     session_cookie = APIKeyCookie(name=COOKIE, auto_error=False)
     writes = [Depends(browser_header)]
 
@@ -127,8 +129,18 @@ def add_portal_routes(app: FastAPI, sms, mpesa, catalogue, audit_store, browser_
         # verified if any of this person's customer records is
         verified = any(audit.identity_status(x) == "verified" for x in who["ids"])
         return {"name": who["name"], "phone": service.mask_phone(who["phone"]), "loans": loans, "verified": verified,
+                "assistant": assistant.mode if assistant else "off",
                 "offers": offers(audit, who), "products": catalogue.describe(),
                 "mpesa": {"enabled": mpesa is not None, "simulated": bool(mpesa and mpesa.simulated)}}
+
+    @app.post("/v1/portal/ask", dependencies=writes)
+    def ask(body: Question, who=Depends(customer), audit=Depends(audit_store)):
+        switched_on(assistant)
+        sheet = facts.customer_facts(audit.latest_letter(who["ids"]), [audit.get_loan(x) for x in who["loans"]],
+                                     any(audit.identity_status(x) == "verified" for x in who["ids"]))
+        return answer(audit, assistant, facts.CUSTOMER, sheet, body.question, asked_by=ASKED_BY,
+                      application_id=who["ids"][0], assessment_id=None, daily_limit=daily_limit,
+                      customer_ids=who["ids"], customer_limit=CUSTOMER_DAILY_LIMIT)
 
     @app.get("/v1/portal/loans/{loan_id}")
     def one_loan(loan_id: UUID, who=Depends(customer), audit=Depends(audit_store)):

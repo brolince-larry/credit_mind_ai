@@ -10,6 +10,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
+from creditmind.storage.assistant import AssistantStore
 from creditmind.storage.customers import CustomerStore
 from creditmind.storage.errors import Refused, StorageError
 from creditmind.storage.lending import LendingStore
@@ -34,6 +35,7 @@ GRANT SELECT, INSERT ON consent_events, reviews, notices, outcomes TO {APP_ROLE}
 GRANT SELECT, INSERT ON offers, loans, payments, ledger_entries, loan_notes TO {APP_ROLE};
 GRANT SELECT, INSERT ON mpesa_requests, mpesa_events, customer_details, offer_acceptances TO {APP_ROLE};
 GRANT SELECT, INSERT ON identity_checks, phone_confirmations TO {APP_ROLE};
+GRANT SELECT, INSERT ON assistant_questions, assistant_answers TO {APP_ROLE};
 GRANT SELECT, INSERT, UPDATE, DELETE ON customer_codes, customer_sessions TO {APP_ROLE};
 """
 
@@ -69,7 +71,7 @@ def close_pools() -> None:
             _pools.popitem()[1].close()
 
 
-class PostgresStore(LendingStore, MpesaStore, CustomerStore, PortalStore, IdentityStore):
+class PostgresStore(LendingStore, MpesaStore, CustomerStore, PortalStore, IdentityStore, AssistantStore):
 
     def __init__(self, url: str):
         self.url = url
@@ -501,7 +503,9 @@ class PostgresStore(LendingStore, MpesaStore, CustomerStore, PortalStore, Identi
                    "reviews": "reviews_append_only", "notices": "notices_append_only",
                    "outcomes": "outcomes_append_only", "offers": "offers_append_only",
                    "customer_details": "customer_details_append_only",
-                   "identity_checks": "identity_checks_append_only"}
+                   "identity_checks": "identity_checks_append_only",
+                   "assistant_questions": "assistant_questions_append_only",
+                   "assistant_answers": "assistant_answers_append_only"}
         ids = "(SELECT id FROM assessments WHERE application_id = %s)"
 
         def work(c):
@@ -514,6 +518,9 @@ class PostgresStore(LendingStore, MpesaStore, CustomerStore, PortalStore, Identi
                              SELECT phone FROM customer_details WHERE application_id = %s)""", (application_id,))
             c.execute("DELETE FROM customer_details WHERE application_id = %s", (application_id,))
             c.execute("DELETE FROM identity_checks WHERE application_id = %s", (application_id,))
+            c.execute("""DELETE FROM assistant_answers WHERE question_id IN (
+                             SELECT id FROM assistant_questions WHERE application_id = %s)""", (application_id,))
+            c.execute("DELETE FROM assistant_questions WHERE application_id = %s", (application_id,))
             c.execute("UPDATE offers SET affordability = '{}'::jsonb WHERE application_id = %s", (application_id,))
             changed = c.execute(
                 """UPDATE assessments SET inputs = '{}'::jsonb,

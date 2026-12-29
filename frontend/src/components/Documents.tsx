@@ -33,7 +33,7 @@ function Letterhead({ of, title }: { of: Heading; title: string }) {
 const Contact = ({ of }: { of: Heading }) => <p className="fine">Questions about this document: {of.contact}</p>;
 
 export function Receipt({ api, id }: { api: Api; id: string }) {
-  const { data, error } = useLoad(() => api.receipt(id), id);
+  const { data, error } = useLoad(() => api.receipt(id), `receipt:${id}`);
   return (
     <Page back={data ? { page: "loan", id: data.loan_id } : { page: "loans" }} error={error} ready={!!data}>
       {data && (
@@ -57,7 +57,7 @@ export function Receipt({ api, id }: { api: Api; id: string }) {
 }
 
 export function Statement({ api, id }: { api: Api; id: string }) {
-  const { data, error } = useLoad(() => api.statement(id), id);
+  const { data, error } = useLoad(() => api.statement(id), `statement:${id}`);
   return (
     <Page back={{ page: "loan", id }} error={error} ready={!!data}>
       {data && (

@@ -21,6 +21,7 @@ import Reports from "./components/Reports";
 import MpesaPanel, { Reconcile } from "./components/Mpesa";
 import Monitoring from "./components/Monitoring";
 import Staff from "./components/Staff";
+import { forgetLoaded } from "./useLoad";
 
 const record: AssessmentRecord = {
   id: "abc", created_at: "2026-01-02T10:00:00Z", created_by: "alice", application_id: 7,
@@ -42,6 +43,7 @@ const reply = (status: number, body: unknown) =>
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: status < 300, status, json: async () => body }));
 
 afterEach(() => {
+  forgetLoaded();
   vi.unstubAllGlobals();
   window.location.hash = "";
 });
@@ -65,6 +67,8 @@ describe("assessment view", () => {
 
     await userEvent.type(screen.getByLabelText("Reason"), "  Check payslips ");
     await userEvent.click(screen.getByRole("button", { name: "Record decision" }));
+    expect(onDecide).not.toHaveBeenCalled(); // it asks first
+    await userEvent.click(screen.getByRole("button", { name: "Yes, record it" }));
     expect(onDecide).toHaveBeenCalledWith("refer", "Check payslips");
   });
 });
@@ -364,6 +368,7 @@ describe("lending", () => {
     await userEvent.type(await screen.findByLabelText("Amount received (KSh)"), "3315.50");
     await userEvent.type(screen.getByLabelText("Payment reference"), "TX123");
     await userEvent.click(screen.getByRole("button", { name: "Record payment" }));
+    await userEvent.click(screen.getByRole("button", { name: "Yes, record it" }));
     expect(api.pay).toHaveBeenCalledWith("l1", 331_550, "TX123");
   });
 
@@ -391,25 +396,59 @@ describe("staff roles", () => {
     expect(screen.queryByRole("button", { name: "Show the cost" })).toBeNull();
   });
 
+  const figures = (username: string, role: "finance" | "admin") => ({
+    username, role, active: true, totp_enabled: false, locked: null, removed: false, last_sign_in: null, total_actions: 4,
+    counts: { registered_customer: 2, assessed: 3, made_offer: 1, checked_id: 1, opened_loan: 0, recorded_payment: 0, reversed_payment: 0, added_note: 0 },
+    decisions: { approve: 3, decline: 1, refer: 0 }, loans: { total: 4, on_track: 2, repaid: 1, overdue: 1 },
+  });
+
   it("gives an administrator the staff list and no lending pages", async () => {
     vi.stubGlobal("fetch", vi.fn().mockImplementation(async (path: string) => ({
       ok: true, status: 200,
       json: async () => path === "/v1/session"
         ? { username: "root", role: "admin", two_step: true, permissions: ["staff"] }
-        : [{ username: "fay", role: "finance", active: true, totp_enabled: false, locked: null }],
+        : { days: 90, people: [figures("fay", "finance")] },
     })));
     render(<App />);
-    expect(await screen.findByText("Finance officer")).toBeTruthy();
+    expect((await screen.findByLabelText("Role of fay") as HTMLSelectElement).value).toBe("finance");
+    expect(screen.getByText("3 of 4 (75%)")).toBeTruthy();
+    expect(screen.getByRole("img", { name: "fay: 3 approved, 0 referred, 1 declined" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Disable" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Loan accounts" })).toBeNull();
   });
 
   it("does not offer to disable yourself", async () => {
     const api = createApi();
-    api.staff = vi.fn().mockResolvedValue([{ username: "root", role: "admin", active: true, totp_enabled: true, locked: null }]);
+    api.performance = vi.fn().mockResolvedValue({ days: 90, people: [figures("root", "admin")] });
     render(<Staff api={api} me="root" />);
-    expect(await screen.findByText("root")).toBeTruthy();
+    expect((await screen.findAllByRole("link", { name: "root" })).length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: "Disable" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+    expect(screen.queryByLabelText("Role of root")).toBeNull();
+  });
+
+  it("creates an account, and asks before deleting one", async () => {
+    const api = createApi();
+    api.performance = vi.fn().mockResolvedValue({ days: 90, people: [figures("fay", "finance")] });
+    api.createStaff = vi.fn().mockResolvedValue(undefined);
+    api.removeStaff = vi.fn().mockResolvedValue(undefined);
+    render(<Staff api={api} me="root" />);
+    await userEvent.type(screen.getByLabelText("Account name"), "Grace.W");
+    await userEvent.type(screen.getByLabelText("Temporary password"), "temporary passphrase");
+    await userEvent.click(screen.getByRole("button", { name: "Create account" }));
+    expect(api.createStaff).toHaveBeenCalledWith("grace.w", "officer", "temporary passphrase");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    expect(api.removeStaff).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Yes, delete" }));
+    expect(api.removeStaff).toHaveBeenCalledWith("fay");
+  });
+
+  it("opens nothing else until a temporary password is replaced", async () => {
+    reply(200, { username: "new", role: "officer", two_step: false, must_change_password: true, permissions: ["assess", "view"] });
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Choose your own password" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Loan applications" })).toBeNull();
   });
 });
 
@@ -421,6 +460,7 @@ describe("M-PESA", () => {
     await userEvent.type(screen.getByLabelText("Customer's phone"), "0712345678");
     await userEvent.type(screen.getByLabelText(/Amount to request/), "3314");
     await userEvent.click(screen.getByRole("button", { name: "Send payment request" }));
+    await userEvent.click(screen.getByRole("button", { name: "Yes, send it" }));
     expect(api.askToPay).toHaveBeenCalledWith("l1", "0712345678", 331_400);
     expect(screen.getByText(/no money moves/)).toBeTruthy();
   });
@@ -483,6 +523,7 @@ describe("customers", () => {
     api.answerPhoneChange = vi.fn().mockResolvedValue(undefined);
     render(<CustomerPage api={api} id="7" canEdit={false} canApprove me="fay" />);
     await userEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    await userEvent.click(screen.getByRole("button", { name: "Yes, approve" }));
     expect(api.answerPhoneChange).toHaveBeenCalledWith(3, true);
   });
 

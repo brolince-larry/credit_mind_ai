@@ -190,6 +190,8 @@ def test_administrator_can_disable_but_the_api_cannot_enable(client, store):
         with pytest.raises(psycopg.errors.RaiseException, match="command line"):
             with connection.transaction():
                 connection.execute("UPDATE users SET active = true WHERE username = %s", (name,))
-        with pytest.raises(psycopg.errors.InsufficientPrivilege):
-            with connection.transaction():
-                connection.execute("UPDATE users SET role = 'admin' WHERE username = %s", (name,))
+        for forbidden in ("UPDATE users SET username = 'other' WHERE username = %s",
+                          "DELETE FROM users WHERE username = %s"):
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                with connection.transaction():
+                    connection.execute(forbidden, (name,))

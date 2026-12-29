@@ -367,6 +367,7 @@ export interface User {
   role: Role;
   two_step: boolean;
   permissions: Permission[];  // decided by the server, which also enforces them
+  must_change_password?: boolean;  // someone else chose it
 }
 
 export type Role = "officer" | "finance" | "collections" | "auditor" | "admin";
@@ -378,6 +379,21 @@ export interface Staff {
   active: boolean;
   totp_enabled: boolean;
   locked: boolean | null;
+  removed?: boolean;
+}
+
+export interface StaffFigures extends Staff {
+  last_sign_in: string | null;
+  counts: Record<"registered_customer" | "assessed" | "made_offer" | "checked_id" | "opened_loan" | "recorded_payment" | "reversed_payment" | "added_note", number>;
+  decisions: Record<Choice, number>;
+  loans: { total: number; on_track: number; repaid: number; overdue: number };
+  total_actions: number;
+}
+
+export interface StaffRecord extends StaffFigures {
+  monthly: { month: string; actions: number }[];
+  history: { at: string; action: string; application_id: number; detail: string | null }[];
+  history_total: number;
 }
 
 export interface PendingOffer {
@@ -517,7 +533,14 @@ export function createApi(onSignedOut: () => void = () => {}) {
       request<void>(`/v1/mpesa/${encodeURIComponent(id)}/simulate`, "POST", { pays }),
     reconcile: (statement: string) => request<Reconciliation>("/v1/reconciliation", "POST", { statement }),
     pendingOffers: () => request<PendingOffer[]>("/v1/offers"),
-    staff: () => request<Staff[]>("/v1/staff"),
+    performance: (days: number) => request<{ days: number; people: StaffFigures[] }>(`/v1/staff-performance?days=${days}`),
+    staffRecord: (username: string, days: number) =>
+      request<StaffRecord>(`/v1/staff/${encodeURIComponent(username)}/record?days=${days}`),
+    createStaff: (username: string, role: Role, password: string) =>
+      request<void>("/v1/staff", "POST", { username, role, password }),
+    setRole: (username: string, role: Role) =>
+      request<void>(`/v1/staff/${encodeURIComponent(username)}/role`, "POST", { role }),
+    removeStaff: (username: string) => request<void>(`/v1/staff/${encodeURIComponent(username)}`, "DELETE"),
     disableStaff: (username: string) => request<void>(`/v1/staff/${encodeURIComponent(username)}/disable`, "POST"),
     monitoring: () => request<MonitoringData>("/v1/monitoring"),
     recordOutcome: (id: string, outcome: Repayment) => request<void>(`${record(id)}/outcome`, "POST", { outcome }),

@@ -9,6 +9,7 @@ export type Route =
   | { page: "monitoring" }
   | { page: "loans" }
   | { page: "staff" }
+  | { page: "member"; id: string }
   | { page: "reports" }
   | { page: "collections" }
   | { page: "payments" }
@@ -23,7 +24,7 @@ export type Route =
 export function parse(hash: string): Route {
   const [page, id] = hash.replace(/^#\/?/, "").split("/");
   if (page === "queue" && id === "review") return { page, view: "review" };
-  if ((page === "assessment" || page === "loan" || page === "customer" || page === "receipt" || page === "statement") && id) return { page, id: decodeURIComponent(id) };
+  if ((page === "assessment" || page === "loan" || page === "customer" || page === "receipt" || page === "statement" || page === "member") && id) return { page, id: decodeURIComponent(id) };
   return page === "queue" || page === "new" || page === "account" || page === "monitoring" || page === "loans" || page === "staff" || page === "customers" || page === "reports" || page === "collections" || page === "payments" || page === "governance" ? { page } : { page: "overview" };
 }
 

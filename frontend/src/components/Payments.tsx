@@ -12,7 +12,7 @@ const REQUEST_TEXT = { waiting: "Waiting", failed: "Failed", unconfirmed: "Uncon
 export default function Payments({ api, canReconcile }: { api: Api; canReconcile: boolean }) {
   const [query, setQuery] = useState<PaymentQuery>({ days: 30, method: "all", text: "" });
   const [typed, setTyped] = useState("");
-  const { data, error, loading } = useLoad(() => api.payments(query), JSON.stringify(query));
+  const { data, error, loading } = useLoad(() => api.payments(query), `payments:${JSON.stringify(query)}`);
 
   function find(event: FormEvent) {
     event.preventDefault();

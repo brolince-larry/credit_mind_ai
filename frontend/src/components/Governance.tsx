@@ -28,7 +28,7 @@ function Groups({ title, rows }: { title: string; rows: NonNullable<GovernanceDa
 
 export default function Governance({ api }: { api: Api }) {
   const [days, setDays] = useState(90);
-  const { data, error } = useLoad(() => api.governance(days), String(days));
+  const { data, error } = useLoad(() => api.governance(days), `governance:${days}`);
   const material = data?.gaps.filter((g) => g.material) ?? [];
   const share = (value: number | null) => value === null ? "–" : percent(value);
 

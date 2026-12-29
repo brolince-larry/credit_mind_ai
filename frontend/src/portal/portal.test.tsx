@@ -1,8 +1,11 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createPortalApi, type Me, type MyLoan } from "./api";
 import Portal from "./Portal";
+import { forgetLoaded } from "../useLoad";
+
+afterEach(forgetLoaded);
 
 const me: Me = {
   name: "Amina Otieno", phone: "2547*****678", verified: false, mpesa: { enabled: true, simulated: true },
@@ -43,6 +46,8 @@ describe("customer app", () => {
     await userEvent.click(screen.getByRole("button", { name: "← My loans" }));
     await userEvent.click(await screen.findByRole("button", { name: "Offers (1)" }));
     await userEvent.click(screen.getByRole("button", { name: "Accept offer" }));
+    expect(api.accept).not.toHaveBeenCalled(); // it asks first
+    await userEvent.click(screen.getByRole("button", { name: "Yes, accept" }));
     expect(api.accept).toHaveBeenCalledWith("o1");
     expect(screen.queryByRole("button", { name: "Help" })).toBeNull(); // the assistant is off
   });

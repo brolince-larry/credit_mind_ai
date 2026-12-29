@@ -5,7 +5,7 @@ import { href } from "../router";
 import { useLoad } from "../useLoad";
 
 function WaitingPhones({ api }: { api: Api }) {
-  const { data: rows, error } = useLoad(() => api.phoneChanges(), "waiting");
+  const { data: rows, error } = useLoad(() => api.phoneChanges(), "phone-changes");
   if (error) return <p role="alert" className="error">{error}</p>;
   if (!rows?.length) return null;
   return (
@@ -26,7 +26,7 @@ export default function Customers({ api, initial = "", canApprove = false }: {
 }) {
   const [typed, setTyped] = useState(initial);
   const [search, setSearch] = useState(initial);
-  const { data: rows, error, loading } = useLoad(() => api.findCustomers(search), search);
+  const { data: rows, error, loading } = useLoad(() => api.findCustomers(search), `customers:${search}`);
 
   function find(event: FormEvent) {
     event.preventDefault();

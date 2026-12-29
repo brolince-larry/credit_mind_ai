@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import type { Api, Customer, PhoneChange as PhoneChangeRequest } from "../api";
+import { useConfirm } from "../feedback";
 import { DECISION_TEXT, money, percent, STATUS_TEXT, when } from "../format";
 import { href } from "../router";
 import { useLoad } from "../useLoad";
@@ -11,9 +12,16 @@ function PhoneChange({ api, change, me, canApprove, onAnswered }: {
 }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [ask, dialog] = useConfirm();
   const own = change.requested_by === me;
 
   async function answer(approve: boolean) {
+    const sure = await ask(approve
+      ? { title: "Approve the new phone number?", action: "Yes, approve",
+          message: `${change.full_name} will sign in and receive M-PESA prompts on ${change.phone}. Check with the customer first.` }
+      : { title: own ? "Cancel your request?" : "Reject this change?", action: own ? "Yes, cancel it" : "Yes, reject it", danger: true,
+          message: "The old phone number stays in use." });
+    if (sure === null) return;
     setError("");
     setBusy(true);
     try {
@@ -28,6 +36,7 @@ function PhoneChange({ api, change, me, canApprove, onAnswered }: {
 
   return (
     <div className="waiting">
+      {dialog}
       <p>
         <strong>Waiting for approval:</strong> {change.full_name}, phone {change.old_phone ?? "none"} → {change.phone}.
         Asked by {change.requested_by}, {when(change.created_at)}. The old phone stays in use until then.
@@ -77,7 +86,7 @@ function Details({ api, customer, onSaved }: { api: Api; customer: Customer; onS
 export default function CustomerPage({ api, id, canEdit, canApprove = false, me = "" }: {
   api: Api; id: string; canEdit: boolean; canApprove?: boolean; me?: string;
 }) {
-  const { data: customer, error, reload } = useLoad(() => api.customer(id), id);
+  const { data: customer, error, reload } = useLoad(() => api.customer(id), `customer:${id}`);
   const details = customer?.details;
   const loans = customer?.loans ?? [];
   const payments = loans.flatMap((loan) => loan.payments.map((p) => ({ ...p, product: loan.terms.product_name })))

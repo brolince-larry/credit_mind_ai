@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import type { Api, MpesaRequest, Reconciliation } from "../api";
+import { useConfirm } from "../feedback";
 import { money, toCents, when } from "../format";
 
 const STATUS: Record<MpesaRequest["status"], string> = {
@@ -37,8 +38,13 @@ export default function MpesaPanel({ api, loanId, requests, simulated, canSend, 
     }
   }
 
-  function send(event: FormEvent) {
+  const [ask, dialog] = useConfirm();
+
+  async function send(event: FormEvent) {
     event.preventDefault();
+    const sure = await ask({ title: `Ask for ${money(toCents(form.amount))}?`, action: "Yes, send it",
+      message: `A payment prompt goes to ${form.phone.trim()}.` });
+    if (sure === null) return;
     void attempt(async () => {
       await api.askToPay(loanId, form.phone.trim(), toCents(form.amount));
       setForm({ phone: "", amount: "" });
@@ -47,6 +53,7 @@ export default function MpesaPanel({ api, loanId, requests, simulated, canSend, 
 
   return (
     <section className="card table-card">
+      {dialog}
       <h2>M-PESA</h2>
       {simulated && <p className="success">Simulator: no money moves and no phone is contacted.</p>}
       {canSend && (

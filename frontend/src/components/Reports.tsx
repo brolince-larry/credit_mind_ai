@@ -57,7 +57,7 @@ function Monthly({ months }: { months: PortfolioReport["monthly"] }) {
 export default function Reports({ api }: { api: Api }) {
   const [period, setPeriod] = useState({ from: "", to: "" });
   const [chosen, setChosen] = useState(period);
-  const { data, error } = useLoad(() => api.portfolio(chosen.from, chosen.to), `${chosen.from}:${chosen.to}`);
+  const { data, error } = useLoad(() => api.portfolio(chosen.from, chosen.to), `portfolio:${chosen.from}:${chosen.to}`);
   const largest = Math.max(1, ...(data?.ageing.map((a) => a.principal_outstanding) ?? []));
 
   function show(event: FormEvent) {

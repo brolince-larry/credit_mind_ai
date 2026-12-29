@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import type { Api, LoanNote } from "../api";
+import { useConfirm } from "../feedback";
 import { money, toCents, when } from "../format";
 import { href } from "../router";
 import { useLoad } from "../useLoad";
@@ -12,12 +13,13 @@ const NOTE_TEXT: Record<LoanNote["kind"], string> = { contact: "Contact", promis
 interface Props { api: Api; id: string; canPay: boolean; canNote: boolean }
 
 export default function LoanPage({ api, id, canPay, canNote }: Props) {
-  const { data: loan, error, reload } = useLoad(() => api.loan(id), id);
+  const { data: loan, error, reload } = useLoad(() => api.loan(id), `loan:${id}`);
   const { data: mpesa } = useLoad(api.mpesa, "mpesa");
   const [payment, setPayment] = useState({ amount: "", reference: "" });
   const [note, setNote] = useState({ kind: "contact" as LoanNote["kind"], note: "", promised_on: "", amount: "" });
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
+  const [ask, dialog] = useConfirm();
 
   async function attempt(action: () => Promise<unknown>) {
     setProblem("");
@@ -32,8 +34,11 @@ export default function LoanPage({ api, id, canPay, canNote }: Props) {
     }
   }
 
-  function pay(event: FormEvent) {
+  async function pay(event: FormEvent) {
     event.preventDefault();
+    const sure = await ask({ title: `Record ${money(toCents(payment.amount))} received?`, action: "Yes, record it",
+      message: `Reference ${payment.reference.trim()}. A payment cannot be deleted; a mistake is corrected by reversing it.` });
+    if (sure === null) return;
     void attempt(async () => {
       await api.pay(id, toCents(payment.amount), payment.reference.trim());
       setPayment({ amount: "", reference: "" });
@@ -49,13 +54,16 @@ export default function LoanPage({ api, id, canPay, canNote }: Props) {
     });
   }
 
-  function reverse(paymentId: string) {
-    const reason = window.prompt("Why is this payment being reversed?")?.trim();
+  async function reverse(paymentId: string) {
+    const reason = await ask({ title: "Reverse this payment?", action: "Yes, reverse", danger: true,
+      reason: "Why is it being reversed?",
+      message: "The amount becomes owed again. The payment and the reversal both stay on record." });
     if (reason) void attempt(() => api.reversePayment(paymentId, reason));
   }
 
   return (
     <>
+      {dialog}
       <p className="crumb"><a href={href({ page: "loans" })}>← Loans</a></p>
       {error && <p role="alert" className="error">{error}</p>}
       {!loan ? !error && <p role="status" className="hint">Loading…</p> : (

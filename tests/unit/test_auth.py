@@ -112,7 +112,7 @@ def test_passwords_are_salted_and_verified():
 
 def test_signing_in_sets_a_protected_cookie(client):
     response = sign_in(client, " Alice ")
-    assert response.json() == {"username": "alice", "role": "officer", "two_step": False,
+    assert response.json() == {"username": "alice", "role": "officer", "two_step": False, "must_change_password": False,
                                "permissions": ["approve_phone", "assess", "view"]}
     cookie = response.headers["set-cookie"].lower()
     for flag in ("httponly", "secure", "samesite=strict"):

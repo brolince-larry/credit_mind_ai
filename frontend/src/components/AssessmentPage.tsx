@@ -9,7 +9,7 @@ import LoanOffer from "./LoanOffer";
 interface Props { api: Api; id: string; canDecide: boolean; canDisburse: boolean }
 
 export default function AssessmentPage({ api, id, canDecide, canDisburse }: Props) {
-  const { data: record, error, reload } = useLoad(() => api.read(id), id);
+  const { data: record, error, reload } = useLoad(() => api.read(id), `assessment:${id}`);
   const { data: assistant } = useLoad(api.assistant, "assistant");
 
   return (

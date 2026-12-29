@@ -341,3 +341,66 @@ select.period { width: auto !important; margin: 0 !important; }
 .assistant .answer { white-space: pre-line; overflow-wrap: anywhere; }
 .assistant .examples { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
 .assistant form button { margin-top: 10px; }
+
+/* messages after an action */
+.toasts { position: fixed; right: 18px; bottom: 18px; z-index: 20; display: flex; flex-direction: column; gap: 10px;
+  width: min(380px, calc(100vw - 36px)); }
+.toast { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 12px 14px;
+  border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 8px; background: var(--surface);
+  box-shadow: 0 8px 24px rgb(16 36 58 / .18); font-weight: 500; }
+.toast.success { border-left-color: var(--good); }
+.toast.success > span::before { content: "✓ "; color: var(--good); font-weight: 700; }
+.toast.error { border-left-color: var(--bad); }
+.toast.error > span::before { content: "! "; color: var(--bad); font-weight: 700; }
+.toast button { margin: 0; padding: 0 6px; border: 0; background: transparent; color: var(--muted); font-size: 18px; line-height: 1.2; }
+
+/* asking before anything hard to undo */
+dialog.confirm { width: min(440px, calc(100vw - 32px)); padding: 22px; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 16px 48px rgb(0 0 0 / .3); }
+dialog.confirm::backdrop { background: rgb(8 17 28 / .55); }
+dialog.confirm h2 { font-size: 17px; margin: 0 0 8px; }
+dialog.confirm p { margin: 0 0 16px; }
+.confirm-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+.confirm-buttons button { margin: 0; }
+.confirm-buttons .go { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.confirm-buttons .danger { background: var(--bad); border-color: var(--bad); color: var(--surface); }
+@media print { .toasts { display: none; } }
+/* a wide table scrolls sideways on a phone; its heading and form stay where they are */
+.table-card > h2, .table-card > form { position: sticky; left: 0; }
+
+/* staff: forms in the heading, actions, and the two small charts */
+label.inline { display: flex; align-items: center; gap: 8px; margin: 0; }
+label.inline select { margin: 0; width: auto; }
+td select { margin: 0; min-width: 185px; }
+td.actions { white-space: nowrap; }
+td button.danger { color: var(--bad); border-color: var(--bad); }
+.stacked, .monthbars { --c1: #1769aa; --c2: #c98a10; --c3: #8a4fc4; --ok: #16a477; --no: #d03b3b; }
+@media (prefers-color-scheme: dark) { .stacked, .monthbars { --c1: #3987e5; --c2: #c98a10; --c3: #9b6be0; --ok: #199e70; --no: #e66767; } }
+.stacked .legend { flex-wrap: wrap; gap: 14px; }
+.stacked .legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.stacked .key.second { margin-left: 0; }
+.stacked ul { list-style: none; padding: 0; margin: 0; }
+.stacked li { display: grid; grid-template-columns: minmax(90px, 130px) 1fr 36px; align-items: center; gap: 10px; margin-bottom: 8px; }
+.stacked .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stacked .track { display: flex; gap: 2px; height: 20px; }
+.stacked .part { min-width: 18px; overflow: hidden; color: #fff; font-size: 12px; font-weight: 600; text-align: center; line-height: 20px; }
+.stacked .part:last-child { border-radius: 0 4px 4px 0; }
+.c1 { background: var(--c1); } .c2 { background: var(--c2); } .c3 { background: var(--c3); }
+.good { background: var(--ok); } .bad { background: var(--no); }
+.stacked .key.c1 { background: var(--c1); } .stacked .key.c2 { background: var(--c2); } .stacked .key.c3 { background: var(--c3); }
+.stacked .key.good { background: var(--ok); } .stacked .key.bad { background: var(--no); }
+.monthbars { display: flex; gap: 8px; list-style: none; padding: 0; margin: 0; }
+.monthbars li { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.monthbars .well { display: flex; align-items: flex-end; justify-content: center; width: 100%; height: 160px; border-bottom: 1px solid var(--line); }
+.monthbars .column { width: min(28px, 70%); background: var(--c1); border-radius: 4px 4px 0 0; }
+.monthbars .value { font-size: 12px; font-weight: 600; }
+main.signin .card { text-align: left; }
+
+/* moving between pages: the menu stays, the page eases in */
+@keyframes ease-in { from { opacity: 0; transform: translateY(6px); } }
+@keyframes appear { from { opacity: 0; } }
+.page { animation: ease-in .18s ease-out; }
+/* a quick answer arrives before "Loading…" is ever seen */
+.hint[role="status"] { animation: appear .2s .3s both; }
+a, button, nav a, .card { transition: background-color .15s, border-color .15s, color .15s; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

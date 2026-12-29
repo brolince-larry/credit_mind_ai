@@ -29,6 +29,7 @@ from creditmind.api.payments import add_payment_routes
 from creditmind.api.portal import add_portal_routes
 from creditmind.api.reports import add_report_routes
 from creditmind.api.schemas import build_application_model
+from creditmind.api.staff import add_staff_routes
 from creditmind.assistant.providers import load_assistant
 from creditmind.auth.roles import OFFICER, PERMISSIONS, ROLES, permissions_of
 from creditmind.auth.service import SESSION_HOURS, AuthService, CodeRequired, User
@@ -193,6 +194,8 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
                     return User(name, role or OFFICER)
         elif auth and (user := auth.user_for(token)):  # people, in a browser
             require_browser_header(request)
+            if user.must_change and request.url.path not in ("/v1/session", "/v1/account/password"):
+                raise HTTPException(403, "Choose your own password first.")
             return user
         raise HTTPException(401, "Sign in, or send a valid X-API-Key header.")
 
@@ -271,7 +274,7 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
 
     def describe(user: User) -> dict:
         return {"username": user.name, "role": user.role, "two_step": user.two_step,
-                "permissions": permissions_of(user.role)}
+                "must_change_password": user.must_change, "permissions": permissions_of(user.role)}
 
     @app.get("/v1/session")
     def who_am_i(user: User = Depends(current_user)):
@@ -429,17 +432,7 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
     add_customer_routes(app, may, audit_store)
     add_report_routes(app, may, audit_store, notice_settings)
 
-    @app.get("/v1/staff", dependencies=[Depends(administrator)])
-    def staff(audit=Depends(audit_store)):
-        return audit.list_users()
-
-    @app.post("/v1/staff/{username}/disable", status_code=204)
-    def disable(username: str, user: User = Depends(administrator), audit=Depends(audit_store)):
-        if username == user.name:
-            raise HTTPException(409, "You cannot disable your own account.")
-        if not audit.disable_user(username, user.name):
-            raise HTTPException(404, "No active account of that name.")
-        return Response(status_code=204)
+    add_staff_routes(app, may, audit_store)
 
     add_request_logging(app)
     return app

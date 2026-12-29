@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import type { Api, AssessmentRecord, Notice, Repayment } from "../api";
+import { useConfirm } from "../feedback";
 import { when } from "../format";
 
 const OUTCOME_TEXT: Record<Repayment, string> = { repaid: "Repaid", late: "Paid late", defaulted: "Defaulted" };
@@ -75,8 +76,12 @@ export default function ApplicantRights({ api, record, canAct, onChange }: Props
   const [notice, setNotice] = useState<Notice>();
   const [error, setError] = useState("");
   const decided = record.decisions.length > 0;
+  const [ask, dialog] = useConfirm();
 
   async function outcome(value: Repayment) {
+    const sure = await ask({ title: `Record "${OUTCOME_TEXT[value].toLowerCase()}"?`, action: "Yes, record it",
+      message: "It is kept on record and used to check how good the model is." });
+    if (sure === null) return;
     setError("");
     try {
       await api.recordOutcome(record.id, value);
@@ -87,7 +92,10 @@ export default function ApplicantRights({ api, record, canAct, onChange }: Props
   }
 
   async function withdraw() {
-    if (!record.consent_reference || !window.confirm("Record that the applicant withdrew consent? This cannot be undone.")) return;
+    if (!record.consent_reference) return;
+    const sure = await ask({ title: "Withdraw consent?", action: "Yes, withdraw", danger: true,
+      message: "This records that the applicant withdrew consent. It cannot be undone." });
+    if (sure === null) return;
     try {
       await api.withdrawConsent(record.application_id, record.consent_reference);
       await onChange();
@@ -98,6 +106,7 @@ export default function ApplicantRights({ api, record, canAct, onChange }: Props
 
   return (
     <section className="card rights">
+      {dialog}
       <h2>Applicant</h2>
       <p>
         Consent: {record.consent_reference ?? "not recorded"}

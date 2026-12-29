@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import type { Api, AssessmentRecord, Offer, Quote, QuoteRequest } from "../api";
+import { useConfirm } from "../feedback";
 import { money, toCents } from "../format";
 import { go, href } from "../router";
 import { useLoad } from "../useLoad";
@@ -25,9 +26,13 @@ function Acceptance({ api, offer }: { api: Api; offer: Offer }) {
   const [disbursement, setDisbursement] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [ask, dialog] = useConfirm();
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    const sure = await ask({ title: "Open this loan?", action: "Yes, open the loan",
+      message: `${money(offer.terms.principal)} is recorded as paid out under reference ${disbursement.trim()}.` });
+    if (sure === null) return;
     setError("");
     setBusy(true);
     try {
@@ -41,6 +46,7 @@ function Acceptance({ api, offer }: { api: Api; offer: Offer }) {
 
   return (
     <form onSubmit={submit}>
+      {dialog}
       <p className="hint">Only after the applicant has seen these figures and signed.</p>
       <label>Signed agreement reference<input value={agreement} onChange={(e) => setAgreement(e.target.value)} required maxLength={100} /></label>
       <label>Disbursement reference<input value={disbursement} onChange={(e) => setDisbursement(e.target.value)} required maxLength={100} /></label>

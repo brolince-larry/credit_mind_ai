@@ -8,7 +8,7 @@ export const LOAN_TEXT = { active: "Up to date", in_arrears: "In arrears", close
 
 export default function Loans({ api }: { api: Api }) {
   const [arrears, setArrears] = useState(false);
-  const { data, error } = useLoad(() => api.loans(arrears), String(arrears));
+  const { data, error } = useLoad(() => api.loans(arrears), `loans:${arrears}`);
   const totals = data?.portfolio;
   const { data: waiting } = useLoad(api.pendingOffers, "offers");
 

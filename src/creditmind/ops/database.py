@@ -10,8 +10,8 @@ from creditmind.storage.postgres import APP_ROLE, PostgresStore
 FORBIDDEN = {
     "change an assessment": "UPDATE assessments SET status = status",
     "delete a payment": "DELETE FROM payments",
-    "create an account": "INSERT INTO users (username, password_hash, role) VALUES ('x', 'x', 'officer')",
-    "change a role": "UPDATE users SET role = role",
+    "delete an account": "DELETE FROM users WHERE false",  # asks permission, touches nothing
+    "rename an account": "UPDATE users SET username = username WHERE false",
     "change the tables": "CREATE TABLE not_allowed (id int)",
 }
 

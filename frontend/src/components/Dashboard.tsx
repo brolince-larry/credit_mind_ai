@@ -120,7 +120,7 @@ function Risk({ risk }: { risk: DashboardData["risk"] }) {
 
 export default function Dashboard({ api, name, officer }: { api: Api; name: string; officer: boolean }) {
   const [days, setDays] = useState(30);
-  const { data, error } = useLoad(() => api.dashboard(days), String(days));
+  const { data, error } = useLoad(() => api.dashboard(days), `dashboard:${days}`);
   const { data: waiting } = useLoad(api.overview, "overview");
   const largest = Math.max(0.0001, ...(data?.factors.map((f) => f.contribution) ?? []));
   const top = data?.factors[0];

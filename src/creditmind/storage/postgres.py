@@ -17,20 +17,24 @@ from creditmind.storage.lending import LendingStore
 from creditmind.storage.portal import PortalStore
 from creditmind.storage.identity import IdentityStore
 from creditmind.storage.mpesa import MpesaStore
+from creditmind.storage.staff import StaffStore
 
 APP_ROLE = "creditmind_app"
 
-# what the running API may do: it cannot change the tables or the audit trail, nor create,
-# disable or promote accounts
+# what the running API may do: it cannot change the tables or the audit trail, nor delete or
+# rename accounts, nor switch a disabled one back on. It may create accounts and change roles,
+# for the administrator's screen.
 GRANTS = f"""
 GRANT USAGE ON SCHEMA public TO {APP_ROLE};
 GRANT SELECT ON schema_migrations TO {APP_ROLE};
 GRANT SELECT, INSERT ON assessments, decisions TO {APP_ROLE};
 GRANT SELECT ON users TO {APP_ROLE};
+GRANT INSERT (username, password_hash, role, must_change_password) ON users TO {APP_ROLE};
 GRANT UPDATE (failed_attempts, locked_until, password_hash, totp_secret, totp_enabled,
-              totp_last_step, recovery_codes, active) ON users TO {APP_ROLE};
+              totp_last_step, recovery_codes, active,
+              role, removed_at, must_change_password) ON users TO {APP_ROLE};
 GRANT SELECT, INSERT, UPDATE, DELETE ON sessions TO {APP_ROLE};
-GRANT INSERT ON auth_events TO {APP_ROLE};
+GRANT SELECT, INSERT ON auth_events TO {APP_ROLE};  -- read for last sign-in times
 GRANT SELECT, INSERT ON consent_events, reviews, notices, outcomes TO {APP_ROLE};
 GRANT SELECT, INSERT ON offers, loans, payments, ledger_entries, loan_notes TO {APP_ROLE};
 GRANT SELECT, INSERT ON mpesa_requests, mpesa_events, customer_details, offer_acceptances TO {APP_ROLE};
@@ -72,7 +76,8 @@ def close_pools() -> None:
             _pools.popitem()[1].close()
 
 
-class PostgresStore(LendingStore, MpesaStore, CustomerStore, PortalStore, IdentityStore, AssistantStore):
+class PostgresStore(LendingStore, MpesaStore, CustomerStore, PortalStore, IdentityStore, AssistantStore,
+                    StaffStore):
 
     def __init__(self, url: str):
         self.url = url
@@ -120,7 +125,7 @@ class PostgresStore(LendingStore, MpesaStore, CustomerStore, PortalStore, Identi
             f"""UPDATE users SET failed_attempts = {counted},
                    locked_until = CASE WHEN {counted} >= %s THEN now() + make_interval(mins => %s) END
                WHERE username = %s AND active AND (locked_until IS NULL OR locked_until <= now())
-               RETURNING password_hash, role, totp_secret, totp_enabled""",
+               RETURNING password_hash, role, totp_secret, totp_enabled, must_change_password""",
             (max_failures, lock_minutes, username),
         ).fetchone())
 
@@ -142,7 +147,7 @@ class PostgresStore(LendingStore, MpesaStore, CustomerStore, PortalStore, Identi
             """UPDATE sessions s SET last_seen = now() FROM users u
                WHERE s.token_hash = %s AND u.username = s.username AND u.active
                  AND s.expires_at > now() AND s.last_seen > now() - make_interval(mins => %s)
-               RETURNING u.username, u.role, u.totp_enabled""",
+               RETURNING u.username, u.role, u.totp_enabled, u.must_change_password""",
             (token_hash, idle_minutes),
         ).fetchone())
 
@@ -159,7 +164,7 @@ class PostgresStore(LendingStore, MpesaStore, CustomerStore, PortalStore, Identi
 
     def set_password(self, username: str, password_hash: str) -> None:
         self._run(lambda c: c.execute(
-            "UPDATE users SET password_hash = %s WHERE username = %s", (password_hash, username)))
+            "UPDATE users SET password_hash = %s, must_change_password = false WHERE username = %s", (password_hash, username)))
 
     def set_totp(self, username: str, secret: str | None, enabled: bool, recovery: list[str]) -> None:
         self._run(lambda c: c.execute(
@@ -202,16 +207,17 @@ class PostgresStore(LendingStore, MpesaStore, CustomerStore, PortalStore, Identi
 
         return self._run(work)
 
-    def add_user(self, username: str, password_hash: str, role: str) -> bool:
-        """False if the name is taken."""
+    def add_user(self, username: str, password_hash: str, role: str, actor: str | None = None,
+                 must_change: bool = False) -> bool:
+        """False if the name is taken, by an account in use or one since removed."""
         def work(c):
             added = c.execute(
-                """INSERT INTO users (username, password_hash, role) VALUES (%s, %s, %s)
-                   ON CONFLICT (username) DO NOTHING RETURNING username""",
-                (username, password_hash, role)).fetchone()
+                """INSERT INTO users (username, password_hash, role, must_change_password)
+                   VALUES (%s, %s, %s, %s) ON CONFLICT (username) DO NOTHING RETURNING username""",
+                (username, password_hash, role, must_change)).fetchone()
             if added:
-                c.execute("INSERT INTO auth_events (username, event) VALUES (%s, 'account_created')",
-                          (username,))
+                event = f"account_created_as_{role}" + (f"_by:{actor}" if actor else "")
+                c.execute("INSERT INTO auth_events (username, event) VALUES (%s, %s)", (username, event))
             return bool(added)
 
         return self._run(work)
@@ -229,15 +235,43 @@ class PostgresStore(LendingStore, MpesaStore, CustomerStore, PortalStore, Identi
 
         return self._run(work)
 
+    def set_role(self, username: str, role: str, actor: str) -> bool:
+        """Ends the user's sessions, so the new role applies from their next sign-in."""
+        def work(c):
+            changed = c.execute("UPDATE users SET role = %s WHERE username = %s AND removed_at IS NULL RETURNING 1",
+                                (role, username)).fetchone()
+            if changed:
+                c.execute("DELETE FROM sessions WHERE username = %s", (username,))
+                c.execute("INSERT INTO auth_events (username, event) VALUES (%s, %s)",
+                          (username, f"role_changed_to:{role}_by:{actor}"))
+            return bool(changed)
+
+        return self._run(work)
+
+    def remove_user(self, username: str, actor: str) -> bool:
+        """Closes an account for good. The row stays, so its history keeps its name."""
+        def work(c):
+            changed = c.execute("""UPDATE users SET active = false, removed_at = now()
+                                   WHERE username = %s AND removed_at IS NULL RETURNING 1""",
+                                (username,)).fetchone()
+            if changed:
+                c.execute("DELETE FROM sessions WHERE username = %s", (username,))
+                c.execute("INSERT INTO auth_events (username, event) VALUES (%s, %s)",
+                          (username, f"account_removed_by:{actor}"))
+            return bool(changed)
+
+        return self._run(work)
+
     def change_user(self, username: str, *, password_hash: str | None = None,
                     active: bool | None = None, role: str | None = None) -> bool:
         """Reset a password, change a role, or enable or disable. Ends the user's sessions."""
         def work(c):
             changed = c.execute(
                 """UPDATE users SET password_hash = coalesce(%s, password_hash), role = coalesce(%s, role),
-                       active = coalesce(%s, active), failed_attempts = 0, locked_until = NULL
+                       active = coalesce(%s, active), failed_attempts = 0, locked_until = NULL,
+                       removed_at = CASE WHEN %s THEN NULL ELSE removed_at END
                    WHERE username = %s RETURNING username""",
-                (password_hash, role, active, username)).fetchone()
+                (password_hash, role, active, bool(active), username)).fetchone()
             if changed:
                 event = ("password_reset" if password_hash else f"role_changed_to:{role}" if role else
                          "account_enabled" if active else "account_disabled")
@@ -249,7 +283,8 @@ class PostgresStore(LendingStore, MpesaStore, CustomerStore, PortalStore, Identi
 
     def list_users(self) -> list[dict]:
         return self._run(lambda c: c.execute(
-            """SELECT username, role, active, totp_enabled, locked_until > now() AS locked
+            """SELECT username, role, active, totp_enabled, locked_until > now() AS locked,
+                      removed_at IS NOT NULL AS removed
                FROM users ORDER BY username"""
         ).fetchall())
 

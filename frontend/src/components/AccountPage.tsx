@@ -1,4 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from "react";
+import { useConfirm } from "../feedback";
 import type { Api, User } from "../api";
 
 /** A small form: shows the server's refusal, or runs on success and clears itself. */
@@ -50,7 +51,7 @@ function Field({ label, value, onChange, secret, complete }: {
   );
 }
 
-function PasswordCard({ api }: { api: Api }) {
+export function PasswordCard({ api, onChanged }: { api: Api; onChanged?: () => void }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [again, setAgain] = useState("");
@@ -60,6 +61,7 @@ function PasswordCard({ api }: { api: Api }) {
     setDone(false);
     if (next !== again) throw new Error("The two new passwords differ.");
     await api.changePassword(current, next);
+    onChanged?.();
     setCurrent(""); setNext(""); setAgain("");
     setDone(true);
   }
@@ -82,6 +84,7 @@ function TwoStepCard({ api, user, onChange }: { api: Api; user: User; onChange: 
   const [code, setCode] = useState("");
   const [setup, setSetup] = useState<{ secret: string; qr: string }>();
   const [recovery, setRecovery] = useState<string[]>();
+  const [ask, dialog] = useConfirm();
 
   let body: ReactNode;
   if (recovery) {
@@ -96,6 +99,9 @@ function TwoStepCard({ api, user, onChange }: { api: Api; user: User; onChange: 
   } else if (user.two_step) {
     body = (
       <Action button="Turn off" send={async () => {
+        const sure = await ask({ title: "Turn off two-step sign-in?", action: "Yes, turn it off", danger: true,
+          message: "A stolen password would then be enough to get into your account." });
+        if (sure === null) return;
         await api.disableTwoStep(password);
         setPassword("");
         onChange({ ...user, two_step: false });
@@ -134,6 +140,7 @@ function TwoStepCard({ api, user, onChange }: { api: Api; user: User; onChange: 
 
   return (
     <section className="card">
+      {dialog}
       <h2>Two-step sign-in</h2>
       {body}
     </section>

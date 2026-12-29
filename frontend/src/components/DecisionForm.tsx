@@ -1,11 +1,13 @@
 import { useState, type FormEvent } from "react";
 import type { Choice } from "../api";
+import { useConfirm } from "../feedback";
 
 export default function DecisionForm({ onSave }: { onSave: (c: Choice, reason: string) => Promise<void> }) {
   const [choice, setChoice] = useState<Choice | "">("");
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [ask, dialog] = useConfirm();
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -14,6 +16,9 @@ export default function DecisionForm({ onSave }: { onSave: (c: Choice, reason: s
       return;
     }
     setError("");
+    const sure = await ask({ title: `Record the decision: ${choice}?`, action: "Yes, record it",
+      message: "It is saved under your name and cannot be edited." });
+    if (sure === null) return;
     setBusy(true);
     try {
       await onSave(choice, reason.trim());
@@ -28,6 +33,7 @@ export default function DecisionForm({ onSave }: { onSave: (c: Choice, reason: s
 
   return (
     <form onSubmit={submit} noValidate>
+      {dialog}
       <fieldset>
         <legend>Your decision</legend>
         {(["approve", "decline", "refer"] as const).map((option) => (

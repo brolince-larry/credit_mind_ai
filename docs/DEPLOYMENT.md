@@ -32,12 +32,17 @@ Each account has one role:
 | `finance` | Yes | Disburse accepted offers, record and reverse payments |
 | `collections` | Yes | Record contact, promises to pay and disputes |
 | `auditor` | Yes | Read only |
-| `admin` | No | See staff accounts and disable them |
+| `admin` | No | Create, delete and disable staff accounts, change roles, see each person's figures and history |
 
 `set-role NAME --role ROLE` changes a role and signs the person out. Whoever approved or offered a loan cannot
 disburse it, and whoever recorded a payment cannot reverse it, so money work needs at least an officer and two
-finance accounts. Accounts can only be created, enabled or given a role from the command line. API keys take a
-role as `name@finance:key`.
+finance accounts. API keys take a role as `name@finance:key`.
+
+An administrator manages accounts under **User management**. Someone added there must choose their own password at
+first sign-in. Deleting an account closes it for good; its name is kept and never reused, so past work stays
+attributable. Enabling a disabled account is still done from the command line. An administrator cannot see
+customers, but can create an account for another role and sign in with it before its owner does: review the
+`account_created_as_…` rows in `auth_events`.
 
 Five failed attempts lock an account for 15
 minutes (`enable NAME` unlocks it).

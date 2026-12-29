@@ -1,8 +1,9 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Assistant from "../components/Assistant";
 import { Brand } from "../components/Icon";
+import { clearToasts, notify, Toaster, useConfirm, withFeedback } from "../feedback";
 import { money, toCents } from "../format";
-import { useLoad } from "../useLoad";
+import { forgetLoaded, useLoad } from "../useLoad";
 import type { Me, PortalApi } from "./api";
 
 const STATE = { active: "Up to date", in_arrears: "Payment overdue", closed: "Repaid" };
@@ -60,7 +61,7 @@ function SignIn({ api, onSignedIn }: { api: PortalApi; onSignedIn: () => void })
 }
 
 function Loan({ api, id, mpesa, onBack }: { api: PortalApi; id: string; mpesa: Me["mpesa"]; onBack: () => void }) {
-  const { data: loan, error, reload } = useLoad(() => api.loan(id), id);
+  const { data: loan, error, reload } = useLoad(() => api.loan(id), `my-loan:${id}`);
   const [amount, setAmount] = useState("");
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
@@ -154,8 +155,12 @@ function Home({ api, onSignOut }: { api: PortalApi; onSignOut: () => void }) {
   const [tab, setTab] = useState<Tab>("loans");
   const [open, setOpen] = useState("");
   const [problem, setProblem] = useState("");
+  const [ask, dialog] = useConfirm();
 
   async function accept(offer: string) {
+    const sure = await ask({ title: "Accept this offer?", action: "Yes, accept",
+      message: "You are agreeing to these figures. A loan officer then completes the loan with you." });
+    if (sure === null) return;
     setProblem("");
     try {
       await api.accept(offer);
@@ -167,6 +172,7 @@ function Home({ api, onSignOut }: { api: PortalApi; onSignOut: () => void }) {
 
   return (
     <main className="phone">
+      {dialog}
       <header><Brand /><button type="button" onClick={onSignOut}>Sign out</button></header>
       {error && <p role="alert" className="error">{error}</p>}
       {!me ? !error && <p role="status" className="hint">Loading…</p> : open ? (
@@ -233,16 +239,33 @@ function Home({ api, onSignOut }: { api: PortalApi; onSignOut: () => void }) {
   );
 }
 
-export default function Portal({ api }: { api: PortalApi }) {
+export default function Portal({ api: plain }: { api: PortalApi }) {
+  const api = useMemo(() => withFeedback(plain, {
+    sendCode: null,
+    pay: "Payment request sent. Check your phone.",
+    check: "Payment status checked.",
+    simulate: "Simulated reply recorded.",
+    accept: "Offer accepted.",
+    ask: null,
+  }), [plain]);
   // unknown until the first request says whether there is a session
   const [signedIn, setSignedIn] = useState<boolean>();
 
   useEffect(() => {
-    api.onSignedOut(() => setSignedIn(false));
+    api.onSignedOut(() => { forgetLoaded(); setSignedIn(false); });
     api.me().then(() => setSignedIn(true), () => setSignedIn(false));
   }, [api]);
 
   if (signedIn === undefined) return <p className="loading" role="status">Loading…</p>;
-  if (!signedIn) return <SignIn api={api} onSignedIn={() => setSignedIn(true)} />;
-  return <Home api={api} onSignOut={() => { void api.signOut().finally(() => setSignedIn(false)); }} />;
+  const signOut = () => {
+    void api.signOut().then(() => notify("success", "Signed out."), (problem) => notify("error", (problem as Error).message))
+      .finally(() => { forgetLoaded(); setSignedIn(false); });
+    clearToasts();
+  };
+  return (
+    <>
+      {signedIn ? <Home api={api} onSignOut={signOut} /> : <SignIn api={api} onSignedIn={() => setSignedIn(true)} />}
+      <Toaster />
+    </>
+  );
 }

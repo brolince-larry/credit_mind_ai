@@ -41,7 +41,7 @@ React dashboard -> FastAPI -> AssessmentService -> ScoringService (clean, featur
 | Erasure overwrites personal fields, as database owner only | Keeps the record that a decision happened | It lifts the audit guards for one transaction; an owner could misuse that |
 | Applicant notice written by the officer, plus flagged points | The person who decided gives the reason | Depends on the officer writing well |
 | API keys kept for scripts | Services cannot type a password | Keys do not expire |
-| Restricted database login for the API | It cannot alter or delete the audit trail, or create, disable or promote accounts | A second password to manage |
+| Restricted database login for the API | It cannot alter or delete the audit trail, delete or rename accounts, or re-enable one. It can create accounts and change roles, for the administrator's screen | A second password to manage |
 | Caddy in front | HTTPS and certificates with a few lines of configuration | One more container |
 | No chart or component library | Few screens; fewer dependencies | Components are hand-made |
 

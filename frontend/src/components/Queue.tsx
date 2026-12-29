@@ -17,7 +17,7 @@ export default function Queue({ api, initial = "awaiting" }: { api: Api; initial
   const [limit, setLimit] = useState(PAGE);
   const { data: rows, error, loading } = useLoad(
     () => api.list({ awaiting, review: view === "review", applicationId: search, limit }),
-    `${view} ${search} ${limit}`);
+    `queue:${view} ${search} ${limit}`);
 
   function find(event: FormEvent) {
     event.preventDefault();

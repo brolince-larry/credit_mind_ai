@@ -18,6 +18,7 @@ class User:
     name: str
     role: str
     two_step: bool = False
+    must_change: bool = False  # someone else chose the password
 
 
 class CodeRequired(Exception):
@@ -75,13 +76,17 @@ class AuthService:
         self.store.clear_attempts(name)
         self.store.create_session(_digest(token), name, SESSION_HOURS)
         self.store.record_event(name, "signed_in")
-        return token, User(name, account["role"], account["totp_enabled"])
+        return token, User(name, account["role"], account["totp_enabled"],
+                           account.get("must_change_password", False))
 
     def user_for(self, token: str | None) -> User | None:
         if not token:
             return None
         found = self.store.touch_session(_digest(token), IDLE_MINUTES)
-        return User(found["username"], found["role"], found["totp_enabled"]) if found else None
+        if not found:
+            return None
+        return User(found["username"], found["role"], found["totp_enabled"],
+                    found.get("must_change_password", False))
 
     def sign_out(self, token: str | None) -> None:
         user = self.user_for(token)

@@ -42,7 +42,7 @@ def check(url: str) -> None:
         print(f"PROBLEM: {problem}")
     if problems:
         raise SystemExit(1)
-    print("Checked: the API's login can use the database but cannot alter the audit trail or accounts.")
+    print("Checked: the API's login can use the database but cannot alter the audit trail or delete accounts.")
 
 
 def add_accounts(store: PostgresStore) -> None:

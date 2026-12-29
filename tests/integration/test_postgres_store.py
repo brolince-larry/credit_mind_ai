@@ -127,7 +127,8 @@ def test_the_api_login_cannot_tamper(store, account):
         "DELETE FROM assessments",
         "ALTER TABLE assessments DISABLE TRIGGER assessments_append_only",
         "DROP TABLE decisions",
-        "UPDATE users SET role = 'officer'",
+        "UPDATE users SET username = 'taken'",
+        "DELETE FROM users",
         "DELETE FROM auth_events",
     ]:
         with pytest.raises(StorageError, match="permission denied|must be owner"):

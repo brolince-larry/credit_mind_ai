@@ -105,4 +105,5 @@ With the API running, set `CREDITMIND_USER` and `CREDITMIND_PASSWORD`, then run
 - [Model card: performance, fairness, limits](docs/MODEL_CARD.md)
 - [Monitoring](docs/MONITORING.md)
 - [Operations: migrations, backups, alerts and logs](docs/OPERATIONS.md)
+- [Using your own PostgreSQL on Windows](docs/REAL_DATABASE.md)
 - [Contributing](CONTRIBUTING.md) and [security](SECURITY.md)

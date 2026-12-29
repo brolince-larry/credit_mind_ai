@@ -1,6 +1,46 @@
 """Shared fixtures: tiny hand-made applications, no Kaggle data needed."""
+import os
+
 import polars as pl
+import psycopg
 import pytest
+
+from creditmind.ops.logs import request_id
+from creditmind.storage.postgres import APP_ROLE, GRANTS, PostgresStore
+
+DATABASE = os.environ.get("CREDITMIND_TEST_DATABASE_URL")
+
+
+@pytest.fixture(scope="session")
+def restricted_role():
+    """The API's limited login with its permissions. An existing password is left alone."""
+    PostgresStore(DATABASE).create_tables()
+    with psycopg.connect(DATABASE, autocommit=True) as connection:
+        if not connection.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (APP_ROLE,)).fetchone():
+            connection.execute(f"CREATE ROLE {APP_ROLE} LOGIN")
+        connection.execute(GRANTS)
+
+
+@pytest.fixture(autouse=True)
+def api_requests_use_the_restricted_role(request, monkeypatch):
+    """In production the API cannot do everything the database owner can. Queries made while
+    serving a request run as that login, so a missing permission fails here and not live."""
+    if not DATABASE or "integration" not in str(request.path):
+        return
+    request.getfixturevalue("restricted_role")
+    run = PostgresStore._run
+
+    def as_the_api(self, work):
+        if request_id.get() is None:  # test set-up and checks, not the API
+            return run(self, work)
+
+        def limited(connection):
+            connection.execute(f"SET LOCAL ROLE {APP_ROLE}")  # until this transaction ends
+            return work(connection)
+
+        return run(self, limited)
+
+    monkeypatch.setattr(PostgresStore, "_run", as_the_api)
 
 
 @pytest.fixture

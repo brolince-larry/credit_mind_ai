@@ -60,7 +60,10 @@ def main():
             print(f"Restored the backup of {manifest['created_at']}. "
                   "Now run init_database.py on it to set the permissions.")
             return
-        url = setting("CREDITMIND_DATABASE_URL")
+        # not from .env: that holds the API's restricted login, and a backup needs the owner's
+        url = os.environ.get("CREDITMIND_DATABASE_URL")
+        if not url:
+            raise SystemExit("Set CREDITMIND_DATABASE_URL to the database owner's address first.")
         if args.action == "create":
             make_one(url, folder, key, args.keep)
         elif args.action == "verify":

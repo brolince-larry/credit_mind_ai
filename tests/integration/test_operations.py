@@ -4,12 +4,16 @@ from uuid import uuid4
 
 import psycopg
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
 from creditmind.ops import backup, crypto, health
+from creditmind.ops.database import login_problems, set_env_value
+from creditmind.ops.logs import add_request_logging
 from creditmind.storage import migrate
-from creditmind.storage.postgres import PostgresStore, close_pools
+from creditmind.storage.postgres import APP_ROLE, PostgresStore, close_pools
 
 URL = os.environ.get("CREDITMIND_TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not URL, reason="CREDITMIND_TEST_DATABASE_URL is not set")
@@ -33,6 +37,34 @@ def empty_database():
     with psycopg.connect(URL, autocommit=True) as server:
         for name in names:
             server.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name)))
+
+
+def test_the_login_check_passes_the_api_role_and_flags_the_owner(tmp_path):
+    PostgresStore(URL).create_tables()
+    password = "integration-test-only"
+    PostgresStore(URL).create_app_role(password)
+    assert login_problems(make_conninfo(URL, user=APP_ROLE, password=password)) == []
+    owner = login_problems(URL)
+    assert "The login can change the tables." in owner and "not using the restricted login" in owner[0]
+
+    env = tmp_path / ".env"
+    env.write_text("A=1\nCREDITMIND_DATABASE_URL=old\n", encoding="utf-8")
+    set_env_value(env, "CREDITMIND_DATABASE_URL", "new")
+    assert env.read_text(encoding="utf-8") == "A=1\nCREDITMIND_DATABASE_URL=new\n"
+
+
+def test_api_requests_really_run_as_the_restricted_login():
+    """Guards the guard in conftest.py: without it every API test would run as the owner."""
+    store = PostgresStore(URL)
+    app = FastAPI()
+
+    @app.get("/who")
+    def who():
+        return store._run(lambda c: c.execute("SELECT current_user AS name").fetchone())
+
+    add_request_logging(app)
+    assert TestClient(app).get("/who").json() == {"name": APP_ROLE}
+    assert store._run(lambda c: c.execute("SELECT current_user AS name").fetchone())["name"] != APP_ROLE
 
 
 def test_a_new_database_is_migrated_once(empty_database):

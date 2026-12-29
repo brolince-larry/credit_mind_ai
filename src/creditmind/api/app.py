@@ -446,12 +446,14 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
 
 
 def load_mpesa_settings(path: Path) -> None:
-    """M-PESA, SMS, ID-check and assistant lines from .env, for running without containers. Real environment variables win."""
+    """Database, M-PESA, SMS, ID-check and assistant lines from .env, for running without containers.
+
+    Real environment variables win."""
     if not path.is_file():
         return
     for line in path.read_text(encoding="utf-8").splitlines():
         name, separator, value = line.partition("=")
-        if separator and name.startswith(("CREDITMIND_MPESA", "CREDITMIND_SMS", "CREDITMIND_ID_KEY", "CREDITMIND_REQUIRE_ID",
+        if separator and name.startswith(("CREDITMIND_DATABASE_URL", "CREDITMIND_MPESA","CREDITMIND_SMS", "CREDITMIND_ID_KEY", "CREDITMIND_REQUIRE_ID",
                                         "CREDITMIND_ASSISTANT", "GEMINI_API_KEY")) and value.strip():
             os.environ.setdefault(name.strip(), value.strip())
 

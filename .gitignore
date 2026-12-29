@@ -25,6 +25,10 @@ artifacts/
 # Local development database
 .devdb/
 
+# Database backups hold applicant data, encrypted or not
+/backups/
+*.cmbk
+
 # Frontend
 node_modules/
 frontend/dist/

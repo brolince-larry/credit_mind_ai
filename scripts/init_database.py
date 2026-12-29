@@ -17,7 +17,8 @@ def main():
     if not url:
         raise SystemExit("Set CREDITMIND_DATABASE_URL first.")
     store = PostgresStore(url)
-    store.create_tables()
+    applied = store.create_tables()
+    print(f"Applied migrations: {', '.join(map(str, applied))}." if applied else "No new migrations.")
     print("Tables are ready.")
     password = os.environ.get("CREDITMIND_APP_DB_PASSWORD")
     if password:

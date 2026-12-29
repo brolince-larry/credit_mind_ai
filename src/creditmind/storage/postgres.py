@@ -1,7 +1,6 @@
 """PostgreSQL audit store."""
 import atexit
 import threading
-from pathlib import Path
 from uuid import UUID
 
 import psycopg
@@ -10,6 +9,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
+from creditmind.storage import migrate
 from creditmind.storage.assistant import AssistantStore
 from creditmind.storage.customers import CustomerStore
 from creditmind.storage.errors import Refused, StorageError
@@ -18,13 +18,13 @@ from creditmind.storage.portal import PortalStore
 from creditmind.storage.identity import IdentityStore
 from creditmind.storage.mpesa import MpesaStore
 
-SCHEMA = Path(__file__).with_name("schema.sql")
 APP_ROLE = "creditmind_app"
 
 # what the running API may do: it cannot change the tables or the audit trail, nor create,
 # disable or promote accounts
 GRANTS = f"""
 GRANT USAGE ON SCHEMA public TO {APP_ROLE};
+GRANT SELECT ON schema_migrations TO {APP_ROLE};
 GRANT SELECT, INSERT ON assessments, decisions TO {APP_ROLE};
 GRANT SELECT ON users TO {APP_ROLE};
 GRANT UPDATE (failed_attempts, locked_until, password_hash, totp_secret, totp_enabled,
@@ -84,8 +84,20 @@ class PostgresStore(LendingStore, MpesaStore, CustomerStore, PortalStore, Identi
         except psycopg.Error as error:
             raise StorageError(str(error)) from error
 
-    def create_tables(self) -> None:
-        self._run(lambda c: c.execute(SCHEMA.read_text(encoding="utf-8")))
+    def create_tables(self) -> list[int]:
+        """Apply missing migrations, as the database owner. Returns their numbers."""
+        try:
+            return migrate.migrate(self.url)
+        except psycopg.Error as error:
+            raise StorageError(str(error)) from error
+
+    def schema_is_current(self) -> bool:
+        """False if the database is behind (or ahead of) this code."""
+        applied = self._run(lambda c: c.execute("SELECT version, sha256 FROM schema_migrations").fetchall())
+        try:
+            return not migrate.pending({row["version"]: row["sha256"] for row in applied}, migrate.load())
+        except migrate.MigrationError:
+            return False
 
     def create_app_role(self, password: str) -> None:
         """Create or update the restricted login the API uses. Run as the database owner."""

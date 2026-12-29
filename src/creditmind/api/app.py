@@ -38,6 +38,8 @@ from creditmind.decision.notice import build_notice, load_settings
 from creditmind.lending.products import Catalogue
 from creditmind.monitoring import drift, outcomes
 from creditmind.mpesa.gateway import load_gateway
+from creditmind.ops.logs import add_request_logging
+from creditmind.ops.logs import configure as configure_logging
 from creditmind.portal.sms import load_sms
 from creditmind.storage.postgres import PostgresStore, Refused, StorageError
 
@@ -237,6 +239,13 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
     def health():
         return {"status": "ok"}
 
+    # /health says the process is up; /ready says it can do its job
+    @app.get("/ready")
+    def ready(audit=Depends(audit_store)):
+        if not audit.schema_is_current():
+            raise HTTPException(503, "The database needs migrating (scripts/init_database.py).")
+        return {"status": "ready"}
+
     @app.middleware("http")
     async def limit_and_do_not_cache(request: Request, call_next):
         seconds = (request_limit.retry_after(client_of(request))
@@ -432,6 +441,7 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
             raise HTTPException(404, "No active account of that name.")
         return Response(status_code=204)
 
+    add_request_logging(app)
     return app
 
 
@@ -448,6 +458,7 @@ def load_mpesa_settings(path: Path) -> None:
 
 def create_default_app() -> FastAPI:
     """Used by uvicorn; reads its settings from the environment."""
+    configure_logging()
     load_mpesa_settings(PROJECT_ROOT / ".env")
     bundle = os.environ.get("CREDITMIND_MODEL_DIR", DEFAULT_MODEL)
     policy = os.environ.get("CREDITMIND_POLICY", PROJECT_ROOT / "config" / "lending_policy.toml")

@@ -47,5 +47,6 @@ React dashboard -> FastAPI -> AssessmentService -> ScoringService (clean, featur
 
 ## Not built yet
 
-AI analyst assistant, scorecard comparison, single sign-on, encryption and retention rules for
-applicant data, and tracking real repayment outcomes. See [deployment](DEPLOYMENT.md).
+A scorecard in place of or beside the model, single sign-on, encryption and retention rules for
+applicant data, and feeding loan repayments into monitoring by themselves. See [deployment](DEPLOYMENT.md)
+and [operations](OPERATIONS.md).

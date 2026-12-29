@@ -38,7 +38,29 @@ jobs:
       APP_DB_PASSWORD: ci-only
     steps:
       - uses: actions/checkout@v4
-      - run: docker compose build
+      - run: docker compose --profile backup build
+
+  # fails on any known vulnerability not listed here with its reason
+  vulnerabilities:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install pip-audit
+      # CVE-2026-92786 (LightGBM): needs a malicious model file; we load only our own.
+      # CVE-2026-137940 (Pillow): ImageMath, which nothing here calls; not in the API image.
+      # Remove each line once a fixed version is released.
+      - run: >-
+          pip-audit -r requirements-dev.txt
+          --ignore-vuln CVE-2026-92786
+          --ignore-vuln CVE-2026-137940
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm audit --audit-level=high
+        working-directory: frontend
 
   dashboard:
     runs-on: ubuntu-latest

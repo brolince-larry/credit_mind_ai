@@ -61,7 +61,7 @@ python scripts/dev_database.py start          # local database with no password;
 $env:CREDITMIND_DATABASE_URL = "postgresql://postgres@127.0.0.1:55432/creditmind"
 $env:CREDITMIND_COOKIE_SECURE = "false"       # local development is plain http
 python scripts/manage_users.py add yourname   # once; asks for a password
-python -m uvicorn creditmind.api.app:create_default_app --factory --app-dir src
+python -m uvicorn creditmind.api.app:create_default_app --factory --app-dir src --no-access-log
 ```
 
 Terminal 2, the dashboard (http://127.0.0.1:5173):
@@ -104,4 +104,5 @@ With the API running, set `CREDITMIND_USER` and `CREDITMIND_PASSWORD`, then run
 - [Architecture and the reasons behind it](docs/ARCHITECTURE.md)
 - [Model card: performance, fairness, limits](docs/MODEL_CARD.md)
 - [Monitoring](docs/MONITORING.md)
+- [Operations: migrations, backups, alerts and logs](docs/OPERATIONS.md)
 - [Contributing](CONTRIBUTING.md) and [security](SECURITY.md)

@@ -72,13 +72,13 @@ Set `CREDITMIND_HOSTNAME` to a domain that points at the server and `BIND_ADDRES
 | Logs | `docker compose logs -f api` |
 | Stop, keeping data | `docker compose down` |
 | Update | `git pull`, then `docker compose up -d --build` |
-| Back up | `docker compose exec db pg_dump -U postgres -Fc -f /tmp/backup.dump creditmind`, then `docker compose cp db:/tmp/backup.dump .` |
+| Daily backups and alerts | `docker compose --profile backup up -d --build` ([operations](OPERATIONS.md)) |
 
-`docker compose down -v` **deletes the database, including the audit trail.** Backups contain applicant
-data: store them encrypted.
+`docker compose down -v` **deletes the database, including the audit trail, and the backups kept beside
+it.** Copy backups to another machine.
 
 ## Before real applicant data
 
 This setup is a sound starting point, not a finished production system. Still needed: single sign-on, required
-two-step sign-in, a forced password change for new accounts, encrypted disks and
-automatic backups, a data retention policy, and an independent security review.
+two-step sign-in, a forced password change for new accounts, encrypted disks,
+off-server copies of backups, a data retention policy, and an independent security review.

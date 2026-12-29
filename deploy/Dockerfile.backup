@@ -1,0 +1,17 @@
+FROM python:3.13-slim
+
+# pg_dump and pg_restore must not be older than the database
+RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client-17 \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY requirements-serve.txt .
+RUN pip install --no-cache-dir -r requirements-serve.txt
+COPY src src
+COPY scripts/backup.py scripts/check_system.py scripts/
+
+ENV PYTHONPATH=/app/src PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 CREDITMIND_PG_BIN=/usr/bin
+RUN useradd --system --uid 10001 creditmind && mkdir /backups && chown creditmind /backups
+USER creditmind
+
+CMD ["python", "scripts/backup.py", "schedule"]

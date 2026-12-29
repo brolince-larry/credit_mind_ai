@@ -55,9 +55,9 @@ data, so scores cannot be compared with ours.
 - A written approval step before any model becomes the default
 
 ### 3. Operating it safely
-- Request IDs, structured logs, metrics and alerts
-- Scheduled encrypted backups with a tested restore
-- Dependency and image vulnerability scanning in CI
+- ~~Request IDs, structured logs, alerts~~ built ([operations](OPERATIONS.md)). Metrics
+- ~~Scheduled encrypted backups with a tested restore~~ built. Off-server copies
+- ~~Dependency vulnerability scanning in CI~~ built. Image scanning
 - Expiring API keys; encrypt two-step secrets and applicant data
 - More than one API process, with shared rate limits
 
@@ -69,7 +69,7 @@ data, so scores cannot be compared with ours.
 ### 5. Product
 - ~~Monitoring page~~ built. User administration pages
 - Existing debts in the affordability checks; credit bureau connection
-- AI analyst assistant, last, because it adds a new kind of risk to govern
+- ~~AI analyst assistant~~ built ([assistant](ASSISTANT.md))
 
 ## What software cannot settle
 
@@ -85,7 +85,7 @@ assessment and an independent security test. None of these can be written by a d
 | 3. M-PESA | Daraja sandbox: STK push, callbacks, reconciliation | Built and tested with a simulator ([details](MPESA.md)); live connection untested |
 | 4. Customer portal | Phone sign-up with OTP, own loans, payments, complaints | Needs an SMS provider |
 | 5. Identity and documents | Verification provider, encrypted document storage | Needs a provider and a data protection assessment |
-| 6. Operations | Migrations, structured logs, backups and restore tests, dependency scanning, alerts | |
+| 6. Operations | Migrations, structured logs, backups and restore tests, dependency scanning, alerts | Built ([details](OPERATIONS.md)) |
 
 Before any real customer: confirm with Kenyan counsel what the Central Bank and Data Protection Commissioner
 rules require. Recent announcements have not been checked against the sources.

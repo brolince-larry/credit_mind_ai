@@ -474,6 +474,26 @@ describe("customers", () => {
     expect(api.saveCustomer).toHaveBeenCalledWith("7", "Amina Otieno", "0712345678");
   });
 
+  const change = { id: 3, created_at: "2026-01-02T10:00:00Z", application_id: 7, requested_by: "alice",
+    full_name: "Amina Otieno", old_phone: "254712345678", phone: "254722000111" };
+
+  it("lets a second person approve a phone change", async () => {
+    const api = createApi();
+    api.customer = vi.fn().mockResolvedValue({ ...customer, phone_change: change });
+    api.answerPhoneChange = vi.fn().mockResolvedValue(undefined);
+    render(<CustomerPage api={api} id="7" canEdit={false} canApprove me="fay" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    expect(api.answerPhoneChange).toHaveBeenCalledWith(3, true);
+  });
+
+  it("does not offer approval to whoever asked", async () => {
+    const api = createApi();
+    api.customer = vi.fn().mockResolvedValue({ ...customer, phone_change: change });
+    render(<CustomerPage api={api} id="7" canEdit canApprove me="alice" />);
+    expect(await screen.findByRole("button", { name: "Cancel request" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  });
+
   it("shows others the page without a way to change it", async () => {
     const api = createApi();
     api.customer = vi.fn().mockResolvedValue(customer);

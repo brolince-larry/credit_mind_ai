@@ -43,7 +43,7 @@ def build(store, sms=None):  # noqa: F811
 def routes(app):
     for route in app.routes:
         if isinstance(route, APIRoute) and route.path.startswith("/v1/"):
-            path = re.sub(r"\{(application_id)\}", "1", route.path)
+            path = re.sub(r"\{(application_id|request_id)\}", "1", route.path)
             path = re.sub(r"\{[a-z_]+\}", str(uuid4()), path)
             for method in route.methods:
                 yield method, route.path, path
@@ -179,6 +179,58 @@ def test_sign_in_codes_cannot_be_guessed(app, store):  # noqa: F811
         wrong = f"{(int(code) + n + 1) % 10**6:06d}"
         assert client.post("/v1/portal/session", json={"phone": phone, "code": wrong}).status_code == 401
     assert client.post("/v1/portal/session", json={"phone": phone, "code": code}).status_code == 401
+
+
+def test_an_officer_cannot_take_over_a_customers_app(app, store):  # noqa: F811
+    phone, stolen = number(), number()
+    customer(app, store, phone, "Victim Test")
+    officer = TestClient(app, headers=KEY)
+    applicant = officer.post("/v1/customers/search", json={"text": phone}).json()[0]["application_id"]
+
+    changed = officer.post(f"/v1/customers/{applicant}/details", json={"full_name": "Victim Test", "phone": stolen})
+    assert changed.status_code == 202 and changed.json() == {"recorded": False}
+    request = officer.get(f"/v1/customers/{applicant}").json()["phone_change"]
+    own = officer.post(f"/v1/phone-changes/{request['id']}/answer", json={"approve": True})
+    assert own.status_code == 409  # not by whoever asked
+
+    sms = Phone()  # nothing is sent to the new number while it waits
+    TestClient(build(store, sms), headers=BROWSER).post("/v1/portal/code", json={"phone": stolen})
+    assert sms.messages == []
+
+    finance = TestClient(app, headers=FAY)
+    assert finance.post(f"/v1/phone-changes/{request['id']}/answer", json={"approve": True}).status_code == 200
+    TestClient(build(store, sms), headers=BROWSER).post("/v1/portal/code", json={"phone": stolen})
+    assert len(sms.messages) == 1
+    assert finance.post(f"/v1/phone-changes/{request['id']}/answer", json={"approve": True}).status_code == 404
+
+
+def test_a_rejected_or_replaced_phone_change_does_nothing(app, store):  # noqa: F811
+    officer, finance = TestClient(app, headers=KEY), TestClient(app, headers=FAY)
+    _, applicant = approved(officer)
+    path, first = f"/v1/customers/{applicant}/details", number()
+    assert officer.post(path, json={"full_name": "New Person", "phone": first}).status_code == 201
+
+    def ask() -> int:
+        officer.post(path, json={"full_name": "New Person", "phone": number()})
+        return officer.get(f"/v1/customers/{applicant}").json()["phone_change"]["id"]
+
+    replaced, latest = ask(), ask()
+    waiting = [x["id"] for x in finance.get("/v1/phone-changes").json()]
+    assert latest in waiting and replaced not in waiting
+    assert finance.post(f"/v1/phone-changes/{replaced}/answer", json={"approve": True}).status_code == 404
+    assert finance.post(f"/v1/phone-changes/{latest}/answer", json={"approve": False}).status_code == 200
+    page = officer.get(f"/v1/customers/{applicant}").json()
+    assert page["details"]["phone"] == "254" + first[1:] and page["phone_change"] is None
+
+
+def test_a_first_phone_on_an_existing_loan_needs_approval(app, store):  # noqa: F811
+    officer = TestClient(app, headers=KEY)
+    assessment, applicant = approved(officer)
+    disburse(officer, assessment)
+    response = officer.post(f"/v1/customers/{applicant}/details",
+                            json={"full_name": "Late Details", "phone": number()})
+    assert response.status_code == 202
+    assert officer.get(f"/v1/customers/{applicant}").json()["details"] is None
 
 
 def test_the_payment_callback_needs_its_secret(app):

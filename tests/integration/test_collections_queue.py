@@ -8,9 +8,12 @@ from test_lending_flow import (ADMIN, AUDITOR, COL, URL, approved, client, disbu
                                pytestmark, store)
 
 
-def overdue_loan(client) -> str:  # noqa: F811
+def overdue_loan(client, details: dict | None = None) -> str:  # noqa: F811
     """A loan whose first instalment fell due ten days ago. Schedules cannot be changed, so it is written directly."""
-    loan = disburse(client, approved(client)[0])
+    assessment, applicant = approved(client)
+    if details:  # before the loan exists, as in real use; afterwards a phone needs a second person
+        client.post(f"/v1/customers/{applicant}/details", json=details).raise_for_status()
+    loan = disburse(client, assessment)
     past = (date.today() - timedelta(days=10)).isoformat()
     with psycopg.connect(URL) as connection:
         connection.execute("ALTER TABLE loans DISABLE TRIGGER loans_append_only")
@@ -26,9 +29,7 @@ def entry(client, loan, who=COL) -> dict:  # noqa: F811
 
 
 def test_queue_follows_notes_and_masks_phones(client):  # noqa: F811
-    loan = overdue_loan(client)
-    number = client.get(f"/v1/loans/{loan}").json()["application_id"]
-    client.post(f"/v1/customers/{number}/details", json={"full_name": "Amina Otieno", "phone": "0712345678"})
+    loan = overdue_loan(client, {"full_name": "Amina Otieno", "phone": "0712345678"})
 
     found = entry(client, loan)
     assert found["state"] == "not_contacted" and found["days_overdue"] == 10 and found["arrears"] > 0

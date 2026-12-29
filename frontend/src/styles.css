@@ -194,6 +194,9 @@ td a:hover { text-decoration: underline; }
 .notice { max-width: 640px; background: #fff; color: #111; border: 1px solid var(--line); border-radius: 8px; padding: 32px; margin-bottom: 12px; }
 .notice h2 { font-size: 18px; }
 
+/* a change that needs a second person */
+.waiting { border: 1px solid var(--line); border-left: 4px solid #e0a100; border-radius: 8px; padding: 4px 16px; margin-bottom: 16px; }
+
 /* receipts and statements: white paper in either theme */
 .notice.doc { --ink: #111; --muted: #555; --line: #ddd; --sunken: #f4f4f4; max-width: 760px; }
 .doc h1 { font-size: 20px; margin-bottom: 8px; }

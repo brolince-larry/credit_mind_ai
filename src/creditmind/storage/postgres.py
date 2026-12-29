@@ -36,6 +36,7 @@ GRANT SELECT, INSERT ON offers, loans, payments, ledger_entries, loan_notes TO {
 GRANT SELECT, INSERT ON mpesa_requests, mpesa_events, customer_details, offer_acceptances TO {APP_ROLE};
 GRANT SELECT, INSERT ON identity_checks, phone_confirmations TO {APP_ROLE};
 GRANT SELECT, INSERT ON assistant_questions, assistant_answers TO {APP_ROLE};
+GRANT SELECT, INSERT ON phone_change_requests, phone_change_answers TO {APP_ROLE};
 GRANT SELECT, INSERT, UPDATE, DELETE ON customer_codes, customer_sessions TO {APP_ROLE};
 """
 
@@ -517,7 +518,9 @@ class PostgresStore(LendingStore, MpesaStore, CustomerStore, PortalStore, Identi
                    "customer_details": "customer_details_append_only",
                    "identity_checks": "identity_checks_append_only",
                    "assistant_questions": "assistant_questions_append_only",
-                   "assistant_answers": "assistant_answers_append_only"}
+                   "assistant_answers": "assistant_answers_append_only",
+                   "phone_change_requests": "phone_change_requests_append_only",
+                   "phone_change_answers": "phone_change_answers_append_only"}
         ids = "(SELECT id FROM assessments WHERE application_id = %s)"
 
         def work(c):
@@ -529,6 +532,9 @@ class PostgresStore(LendingStore, MpesaStore, CustomerStore, PortalStore, Identi
             c.execute("""DELETE FROM phone_confirmations WHERE phone IN (
                              SELECT phone FROM customer_details WHERE application_id = %s)""", (application_id,))
             c.execute("DELETE FROM customer_details WHERE application_id = %s", (application_id,))
+            c.execute("""DELETE FROM phone_change_answers WHERE request_id IN (
+                             SELECT id FROM phone_change_requests WHERE application_id = %s)""", (application_id,))
+            c.execute("DELETE FROM phone_change_requests WHERE application_id = %s", (application_id,))
             c.execute("DELETE FROM identity_checks WHERE application_id = %s", (application_id,))
             c.execute("""DELETE FROM assistant_answers WHERE question_id IN (
                              SELECT id FROM assistant_questions WHERE application_id = %s)""", (application_id,))

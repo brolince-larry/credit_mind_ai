@@ -35,11 +35,11 @@ def test_find_by_name_phone_and_number(client):  # noqa: F811
 def test_customer_page_and_changes(client):  # noqa: F811
     assessment, _ = approved(client)
     number = number_of(client, assessment)
-    loan = disburse(client, assessment)
-    client.post(f"/v1/loans/{loan}/payments", json={"amount": 100_000, "reference": str(uuid4())}, headers=FAY)
     path = f"/v1/customers/{number}/details"
     client.post(path, json={"full_name": "First Name", "phone": "0712345678"})
-    client.post(path, json={"full_name": "Second Name", "phone": "0712345678"})
+    loan = disburse(client, assessment)
+    client.post(f"/v1/loans/{loan}/payments", json={"amount": 100_000, "reference": str(uuid4())}, headers=FAY)
+    client.post(path, json={"full_name": "Second Name", "phone": "0712345678"})  # a name alone needs no approval
 
     page = client.get(f"/v1/customers/{number}", headers=AUDITOR).json()
     assert page["details"]["full_name"] == "Second Name" and page["details"]["phone"] == "254712345678"

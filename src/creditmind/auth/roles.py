@@ -9,6 +9,7 @@ PERMISSIONS = {
     "disburse": {FINANCE},                             # open a loan from an accepted offer
     "payments": {FINANCE},                             # record and reverse money received
     "collect": {COLLECTIONS},                          # contact notes, promises, disputes
+    "approve_phone": {OFFICER, FINANCE},               # a second person for a change of phone
     "staff": {ADMIN},                                  # see and disable accounts; no lending data
 }
 

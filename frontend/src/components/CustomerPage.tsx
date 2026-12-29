@@ -1,10 +1,48 @@
 import { useState, type FormEvent } from "react";
-import type { Api, Customer } from "../api";
+import type { Api, Customer, PhoneChange as PhoneChangeRequest } from "../api";
 import { DECISION_TEXT, money, percent, STATUS_TEXT, when } from "../format";
 import { href } from "../router";
 import { useLoad } from "../useLoad";
 import Identity from "./Identity";
 import { LOAN_TEXT } from "./Loans";
+
+function PhoneChange({ api, change, me, canApprove, onAnswered }: {
+  api: Api; change: PhoneChangeRequest; me: string; canApprove: boolean; onAnswered: () => Promise<void>;
+}) {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const own = change.requested_by === me;
+
+  async function answer(approve: boolean) {
+    setError("");
+    setBusy(true);
+    try {
+      await api.answerPhoneChange(change.id, approve);
+      await onAnswered();
+    } catch (problem) {
+      setError((problem as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="waiting">
+      <p>
+        <strong>Waiting for approval:</strong> {change.full_name}, phone {change.old_phone ?? "none"} → {change.phone}.
+        Asked by {change.requested_by}, {when(change.created_at)}. The old phone stays in use until then.
+      </p>
+      {canApprove ? (
+        <p>
+          {own ? <span className="hint">Someone else must approve it. </span>
+            : <button type="button" className="primary" disabled={busy} onClick={() => void answer(true)}>Approve</button>}{" "}
+          <button type="button" disabled={busy} onClick={() => void answer(false)}>{own ? "Cancel request" : "Reject"}</button>
+        </p>
+      ) : <p className="hint">A loan officer or finance officer can approve it.</p>}
+      {error && <p role="alert" className="error">{error}</p>}
+    </div>
+  );
+}
 
 function Details({ api, customer, onSaved }: { api: Api; customer: Customer; onSaved: () => Promise<void> }) {
   const [name, setName] = useState(customer.details?.full_name ?? "");
@@ -36,7 +74,9 @@ function Details({ api, customer, onSaved }: { api: Api; customer: Customer; onS
   );
 }
 
-export default function CustomerPage({ api, id, canEdit }: { api: Api; id: string; canEdit: boolean }) {
+export default function CustomerPage({ api, id, canEdit, canApprove = false, me = "" }: {
+  api: Api; id: string; canEdit: boolean; canApprove?: boolean; me?: string;
+}) {
   const { data: customer, error, reload } = useLoad(() => api.customer(id), id);
   const details = customer?.details;
   const loans = customer?.loans ?? [];
@@ -66,6 +106,9 @@ export default function CustomerPage({ api, id, canEdit }: { api: Api; id: strin
           )}
           <section className="card">
             <h2>Details</h2>
+            {customer.phone_change && (
+              <PhoneChange api={api} change={customer.phone_change} me={me} canApprove={canApprove} onAnswered={reload} />
+            )}
             {canEdit ? <Details key={details?.created_at ?? "new"} api={api} customer={customer} onSaved={reload} />
               : <p>{details ? `${details.full_name}, ${details.phone}` : "No name or phone recorded."}</p>}
             {details && <p className="hint">Last changed by {details.recorded_by}, {when(details.created_at)}. Earlier versions are kept.</p>}

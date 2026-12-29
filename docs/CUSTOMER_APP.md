@@ -28,12 +28,16 @@ agreement and disbursement.
 - Only a phone that staff recorded can sign in. The reply is the same for unknown numbers.
 - Codes work once, for 5 minutes, with 5 tries; at most 3 in 15 minutes and 10 a day per phone.
 - Sessions last 30 minutes. They use their own cookie, which staff pages do not accept.
-- Correcting a customer's phone ends access from the old number at once.
+- **Changing a customer's phone needs a second person.** A loan officer asks; another loan officer or a finance
+  officer approves on the customer's page. Until then the old number stays in use, so a lost or stolen phone
+  keeps access until the approval. Once approved, the old number loses access at once.
+- A first number is saved directly, unless the customer already has a loan. Name-only corrections are direct.
+- A lender with only one loan officer needs a finance officer to approve.
 - A phone recorded under different names cannot sign in.
 - M-PESA prompts go only to the phone that signed in.
 
 ## Before real customers
 
 - Connect a real SMS provider. The simulator writes codes to the server log, so it must not be used with real people.
-- Staff can record any phone on a customer, so decide how a phone is verified as the customer's own.
+- A new customer's first number is taken from one officer alone, so decide how it is verified as their own.
 - Have the sign-in reviewed and tested by someone independent.

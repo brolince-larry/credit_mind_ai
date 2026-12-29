@@ -4,7 +4,26 @@ import { when } from "../format";
 import { href } from "../router";
 import { useLoad } from "../useLoad";
 
-export default function Customers({ api, initial = "" }: { api: Api; initial?: string }) {
+function WaitingPhones({ api }: { api: Api }) {
+  const { data: rows, error } = useLoad(() => api.phoneChanges(), "waiting");
+  if (error) return <p role="alert" className="error">{error}</p>;
+  if (!rows?.length) return null;
+  return (
+    <section className="card">
+      <h2>Phone changes waiting for approval</h2>
+      {rows.map((row) => (
+        <p key={row.id}>
+          <a href={href({ page: "customer", id: String(row.application_id) })}>{row.full_name}</a>,
+          asked by {row.requested_by}, {when(row.created_at)}
+        </p>
+      ))}
+    </section>
+  );
+}
+
+export default function Customers({ api, initial = "", canApprove = false }: {
+  api: Api; initial?: string; canApprove?: boolean;
+}) {
   const [typed, setTyped] = useState(initial);
   const [search, setSearch] = useState(initial);
   const { data: rows, error, loading } = useLoad(() => api.findCustomers(search), search);
@@ -25,6 +44,7 @@ export default function Customers({ api, initial = "" }: { api: Api; initial?: s
         </form>
       </div>
       {error && <p role="alert" className="error">{error}</p>}
+      {canApprove && <WaitingPhones api={api} />}
       <section className="card table-card" aria-busy={loading}>
         {!rows ? <p role="status" className="hint">{error ? "Nothing to show." : "Loading…"}</p>
           : rows.length === 0 ? <p className="empty">No customer matches.</p> : (

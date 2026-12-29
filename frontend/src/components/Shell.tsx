@@ -36,7 +36,7 @@ export default function Shell({ user, route, onSignOut, onSearch, badges, childr
               {link({ page: "overview" }, "Dashboard", "overview")}
               {link({ page: "queue" }, "Loan applications", "queue", badges?.awaiting)}
               {can("assess") && link({ page: "new" }, "New application", "new")}
-              {link({ page: "customers" }, "Customers", "customers")}
+              {link({ page: "customers" }, "Customers", "customers", can("approve_phone") ? badges?.phones : undefined)}
               {link({ page: "loans" }, "Loan accounts", "loans")}
               {link({ page: "payments" }, "Payments", "payments")}
               {link({ page: "collections" }, "Collections", "collections", badges?.overdue)}

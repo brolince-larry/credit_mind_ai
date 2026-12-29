@@ -249,7 +249,17 @@ export interface DashboardData {
   fairness_gaps: number | null;  // null until the audit is built
 }
 
-export interface Badges { awaiting: number; reviews: number; overdue: number }
+export interface Badges { awaiting: number; reviews: number; overdue: number; phones?: number }
+
+export interface PhoneChange {
+  id: number;
+  created_at: string;
+  application_id: number;
+  requested_by: string;
+  full_name: string;
+  old_phone: string | null;
+  phone: string;
+}
 
 export interface PaymentQuery { days: number; method: "all" | "mpesa" | "staff"; text: string }
 
@@ -283,6 +293,7 @@ export interface Customer {
   assessments: Summary[];
   loans: LoanRecord[];
   identity: Identity;
+  phone_change?: PhoneChange | null;
 }
 
 export interface IdentityCheck {
@@ -359,7 +370,7 @@ export interface User {
 }
 
 export type Role = "officer" | "finance" | "collections" | "auditor" | "admin";
-export type Permission = "view" | "assess" | "disburse" | "payments" | "collect" | "staff";
+export type Permission = "view" | "assess" | "disburse" | "payments" | "collect" | "approve_phone" | "staff";
 
 export interface Staff {
   username: string;
@@ -495,6 +506,9 @@ export function createApi(onSignedOut: () => void = () => {}) {
     ask: (id: string, question: string) => request<{ answer: string }>(`${record(id)}/ask`, "POST", { question }),
     saveCustomer: (id: string, full_name: string, phone: string) =>
       request<void>(`/v1/customers/${encodeURIComponent(id)}/details`, "POST", { full_name, phone }),
+    phoneChanges: () => request<PhoneChange[]>("/v1/phone-changes"),
+    answerPhoneChange: (id: number, approve: boolean) =>
+      request<void>(`/v1/phone-changes/${id}/answer`, "POST", { approve }),
     mpesa: () => request<{ enabled: boolean; simulated: boolean }>("/v1/mpesa"),
     askToPay: (loanId: string, phone: string, amount: number) =>
       request<void>(`/v1/loans/${encodeURIComponent(loanId)}/mpesa`, "POST", { phone, amount }),

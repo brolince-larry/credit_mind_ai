@@ -25,4 +25,5 @@ def add_dashboard_routes(app: FastAPI, may, audit_store, model: str, mpesa_mode:
     def badges(audit=Depends(audit_store)):
         counts = audit.overview(30)
         return {"awaiting": counts["awaiting"], "reviews": counts["open_reviews"],
-                "overdue": sum(x["status"] == "in_arrears" for x in audit.list_loans())}
+                "overdue": sum(x["status"] == "in_arrears" for x in audit.list_loans()),
+                "phones": len(audit.pending_phone_changes())}

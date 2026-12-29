@@ -70,9 +70,10 @@ export default function App() {
       ) : !can("view") ? (
         can("staff") ? <Staff api={api} me={user.username} /> : <p>Your account has no pages.</p>
       ) : route.page === "customers" ? (
-        <Customers key={search.count} api={api} initial={search.text} />
+        <Customers key={search.count} api={api} initial={search.text} canApprove={can("approve_phone")} />
       ) : route.page === "customer" ? (
-        <CustomerPage key={route.id} api={api} id={route.id} canEdit={can("assess")} />
+        <CustomerPage key={route.id} api={api} id={route.id} canEdit={can("assess")}
+          canApprove={can("approve_phone")} me={user.username} />
       ) : route.page === "loans" ? (
         <Loans api={api} />
       ) : route.page === "loan" ? (

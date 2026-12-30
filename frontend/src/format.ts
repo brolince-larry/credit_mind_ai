@@ -2,7 +2,7 @@ import type { Choice, Factor, Role, Status } from "./api";
 
 export const ROLE_TEXT: Record<Role, string> = {
   officer: "Loan officer", finance: "Finance officer", collections: "Collections officer",
-  auditor: "Auditor, read only", admin: "Administrator",
+  auditor: "Auditor", admin: "Administrator",
 };
 
 export const DECISION_TEXT: Record<Choice, string> = { approve: "Approved", decline: "Declined", refer: "Referred" };

@@ -81,7 +81,8 @@ def test_the_auditor_cannot_change_anything(app):
     auditor = TestClient(app, headers={"X-API-Key": KEYS["aud@auditor"]})
     for method, template, path in routes(app):
         own_or_public = template.startswith(("/v1/session", "/v1/account", "/v1/portal"))
-        if method != "GET" and not own_or_public and template not in READING:
+        # reviewing a warning flag is the one thing an auditor records; it changes no lending record
+        if method != "GET" and not own_or_public and template not in READING | {"/v1/fraud/{key}/review"}:
             assert auditor.request(method, path).status_code == 403, template
 
 

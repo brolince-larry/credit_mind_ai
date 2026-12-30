@@ -31,7 +31,7 @@ Each account has one role:
 | `officer` | Yes | Assess, decide, make offers, handle applicant requests |
 | `finance` | Yes | Disburse accepted offers, record and reverse payments |
 | `collections` | Yes | Record contact, promises to pay and disputes |
-| `auditor` | Yes | Read only |
+| `auditor` | Yes | Read lending records; record the review of a fraud flag |
 | `admin` | No | Create, delete and disable staff accounts, change roles, see each person's figures and history |
 
 `set-role NAME --role ROLE` changes a role and signs the person out. Whoever approved or offered a loan cannot

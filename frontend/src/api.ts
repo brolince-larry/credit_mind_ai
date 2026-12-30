@@ -249,7 +249,19 @@ export interface DashboardData {
   fairness_gaps: number | null;  // null until the audit is built
 }
 
-export interface Badges { awaiting: number; reviews: number; overdue: number; phones?: number }
+export interface Badges { awaiting: number; reviews: number; overdue: number; phones?: number; fraud?: number }
+
+export interface FraudFlag {
+  key: string;
+  severity: "high" | "medium" | "low";
+  title: string;
+  explanation: string;
+  customers: { application_id: number; full_name: string | null }[];
+  staff: string[];
+  at: string;
+  own: boolean;  // it involves the reader's own work
+  review: { verdict: "confirmed" | "dismissed"; note: string; reviewed_by: string; created_at: string } | null;
+}
 
 export interface PhoneChange {
   id: number;
@@ -371,7 +383,7 @@ export interface User {
 }
 
 export type Role = "officer" | "finance" | "collections" | "auditor" | "admin";
-export type Permission = "view" | "assess" | "disburse" | "payments" | "collect" | "approve_phone" | "staff";
+export type Permission = "view" | "assess" | "disburse" | "payments" | "collect" | "approve_phone" | "staff" | "fraud";
 
 export interface Staff {
   username: string;
@@ -522,6 +534,9 @@ export function createApi(onSignedOut: () => void = () => {}) {
     ask: (id: string, question: string) => request<{ answer: string }>(`${record(id)}/ask`, "POST", { question }),
     saveCustomer: (id: string, full_name: string, phone: string) =>
       request<void>(`/v1/customers/${encodeURIComponent(id)}/details`, "POST", { full_name, phone }),
+    fraudFlags: () => request<FraudFlag[]>("/v1/fraud"),
+    reviewFlag: (key: string, verdict: "confirmed" | "dismissed", note: string) =>
+      request<void>(`/v1/fraud/${encodeURIComponent(key)}/review`, "POST", { verdict, note }),
     phoneChanges: () => request<PhoneChange[]>("/v1/phone-changes"),
     answerPhoneChange: (id: number, approve: boolean) =>
       request<void>(`/v1/phone-changes/${id}/answer`, "POST", { approve }),

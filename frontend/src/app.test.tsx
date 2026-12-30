@@ -21,6 +21,7 @@ import Reports from "./components/Reports";
 import MpesaPanel, { Reconcile } from "./components/Mpesa";
 import Monitoring from "./components/Monitoring";
 import Staff from "./components/Staff";
+import Fraud from "./components/Fraud";
 import { forgetLoaded } from "./useLoad";
 
 const record: AssessmentRecord = {
@@ -140,7 +141,7 @@ describe("signed in", () => {
     serve("auditor");
     window.location.hash = "#/new";
     render(<App />);
-    expect(await screen.findByText("Auditor, read only")).toBeTruthy();
+    expect(await screen.findByText("Auditor")).toBeTruthy();
     expect(screen.queryByText("New application")).toBeNull();
   });
 
@@ -668,5 +669,24 @@ describe("identity", () => {
     await userEvent.click(screen.getByRole("checkbox"));
     await userEvent.click(screen.getByRole("button", { name: "Save check" }));
     expect(api.checkIdentity).toHaveBeenCalledWith("7", expect.objectContaining({ number: "12345678", seen_in_person: true }));
+  });
+});
+
+describe("fraud flags", () => {
+  const flag = { key: "shared_id-1", severity: "high" as const, title: "An ID number already used", explanation: "Refused 1 time(s).",
+    customers: [{ application_id: 8, full_name: "Brian Kip" }], staff: ["olive"], at: "2026-01-02T10:00:00Z", own: false, review: null };
+
+  it("records a review only after asking, and not on your own work", async () => {
+    const api = createApi();
+    api.reviewFlag = vi.fn().mockResolvedValue(undefined);
+    api.fraudFlags = vi.fn().mockResolvedValue([flag, { ...flag, key: "never_paid-2", title: "Never paid", own: true }]);
+    render(<Fraud api={api} />);
+    expect(await screen.findByText("This involves your own work, so someone else must review it.")).toBeTruthy();
+    await userEvent.click(screen.getByText("Review this flag"));
+    await userEvent.type(screen.getByLabelText("What you checked and found"), "Typing mistake");
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(api.reviewFlag).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Yes, dismiss it" }));
+    expect(api.reviewFlag).toHaveBeenCalledWith("shared_id-1", "dismissed", "Typing mistake");
   });
 });

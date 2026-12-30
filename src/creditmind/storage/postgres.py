@@ -18,6 +18,7 @@ from creditmind.storage.portal import PortalStore
 from creditmind.storage.identity import IdentityStore
 from creditmind.storage.mpesa import MpesaStore
 from creditmind.storage.staff import StaffStore
+from creditmind.storage.fraud import FraudStore
 
 APP_ROLE = "creditmind_app"
 
@@ -41,6 +42,7 @@ GRANT SELECT, INSERT ON mpesa_requests, mpesa_events, customer_details, offer_ac
 GRANT SELECT, INSERT ON identity_checks, phone_confirmations TO {APP_ROLE};
 GRANT SELECT, INSERT ON assistant_questions, assistant_answers TO {APP_ROLE};
 GRANT SELECT, INSERT ON phone_change_requests, phone_change_answers TO {APP_ROLE};
+GRANT SELECT, INSERT ON fraud_reviews, refused_id_checks TO {APP_ROLE};
 GRANT SELECT, INSERT, UPDATE, DELETE ON customer_codes, customer_sessions TO {APP_ROLE};
 """
 
@@ -77,7 +79,7 @@ def close_pools() -> None:
 
 
 class PostgresStore(LendingStore, MpesaStore, CustomerStore, PortalStore, IdentityStore, AssistantStore,
-                    StaffStore):
+                    StaffStore, FraudStore):
 
     def __init__(self, url: str):
         self.url = url
@@ -555,7 +557,9 @@ class PostgresStore(LendingStore, MpesaStore, CustomerStore, PortalStore, Identi
                    "assistant_questions": "assistant_questions_append_only",
                    "assistant_answers": "assistant_answers_append_only",
                    "phone_change_requests": "phone_change_requests_append_only",
-                   "phone_change_answers": "phone_change_answers_append_only"}
+                   "phone_change_answers": "phone_change_answers_append_only",
+                   "fraud_reviews": "fraud_reviews_append_only",
+                   "refused_id_checks": "refused_id_checks_append_only"}
         ids = "(SELECT id FROM assessments WHERE application_id = %s)"
 
         def work(c):
@@ -571,6 +575,9 @@ class PostgresStore(LendingStore, MpesaStore, CustomerStore, PortalStore, Identi
                              SELECT id FROM phone_change_requests WHERE application_id = %s)""", (application_id,))
             c.execute("DELETE FROM phone_change_requests WHERE application_id = %s", (application_id,))
             c.execute("DELETE FROM identity_checks WHERE application_id = %s", (application_id,))
+            c.execute("DELETE FROM refused_id_checks WHERE %s IN (application_id, other_application_id)",
+                      (application_id,))
+            c.execute("UPDATE fraud_reviews SET note = '[erased]' WHERE %s = ANY(application_ids)", (application_id,))
             c.execute("""DELETE FROM assistant_answers WHERE question_id IN (
                              SELECT id FROM assistant_questions WHERE application_id = %s)""", (application_id,))
             c.execute("DELETE FROM assistant_questions WHERE application_id = %s", (application_id,))

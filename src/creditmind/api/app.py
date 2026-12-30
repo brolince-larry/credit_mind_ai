@@ -20,6 +20,7 @@ from creditmind.api.assistant import DAILY_LIMIT, add_assistant_routes
 from creditmind.api.csv_export import as_csv
 from creditmind.api.customers import add_customer_routes
 from creditmind.api.dashboard import add_dashboard_routes
+from creditmind.api.fraud import add_fraud_routes
 from creditmind.api.governance import add_governance_routes
 from creditmind.api.identity import add_identity_routes
 from creditmind.api.lending import add_lending_routes
@@ -433,6 +434,7 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
     add_report_routes(app, may, audit_store, notice_settings)
 
     add_staff_routes(app, may, audit_store)
+    add_fraud_routes(app, may, audit_store)
 
     add_request_logging(app)
     return app

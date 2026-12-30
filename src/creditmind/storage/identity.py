@@ -43,14 +43,19 @@ class IdentityStore:
                            FROM identity_checks ORDER BY application_id, id DESC) latest
                        WHERE number_hash = %s AND outcome = 'verified' AND application_id <> %s""",
                     (number_hash, application_id)).fetchone()
-                if other:
-                    raise Refused(f"That ID is already verified for customer {other['application_id']}.")
+                if other:  # keep the attempt: it is worth someone's look
+                    c.execute("""INSERT INTO refused_id_checks (checked_by, application_id, other_application_id)
+                                 VALUES (%s, %s, %s)""", (actor, application_id, other["application_id"]))
+                    return other["application_id"]
             c.execute("""INSERT INTO identity_checks (application_id, checked_by, outcome, document, number_hash,
                              number_last4, full_name, note) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
                       (application_id, actor, outcome, document, number_hash, last4, details["full_name"], note))
             return True
 
-        return self._run(work)
+        result = self._run(work)
+        if type(result) is not bool:  # raised after the transaction, so the attempt is kept
+            raise Refused(f"That ID is already verified for customer {result}.")
+        return result
 
     def identity_status(self, application_id: int) -> str:
         return self._run(lambda c: _status(c, application_id))

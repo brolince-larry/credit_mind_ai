@@ -8,6 +8,7 @@ import CustomerPage from "./components/CustomerPage";
 import Customers from "./components/Customers";
 import Dashboard from "./components/Dashboard";
 import { Receipt, Statement } from "./components/Documents";
+import Fraud from "./components/Fraud";
 import Governance from "./components/Governance";
 import LoanPage from "./components/LoanPage";
 import Loans from "./components/Loans";
@@ -85,6 +86,7 @@ function Screens() {
     issueNotice: "Notice created.",
     withdrawConsent: "Consent withdrawal recorded.",
     disableStaff: (_result, username) => `${username} has been disabled.`,
+    reviewFlag: "Review recorded.",
     createStaff: (_result, username) => `Account ${username} created.`,
     setRole: (_result, username) => `${username} has a new role.`,
     removeStaff: (_result, username) => `${username} has been deleted.`,
@@ -153,6 +155,8 @@ function Screens() {
         <Payments api={api} canReconcile={can("payments")} />
       ) : route.page === "governance" ? (
         <Governance api={api} />
+      ) : route.page === "fraud" && can("fraud") ? (
+        <Fraud api={api} />
       ) : route.page === "collections" ? (
         <Collections api={api} />
       ) : route.page === "reports" ? (

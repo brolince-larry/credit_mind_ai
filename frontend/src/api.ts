@@ -378,6 +378,7 @@ export interface User {
   username: string;
   role: Role;
   two_step: boolean;
+  two_step_required?: boolean;  // every account must have it on
   permissions: Permission[];  // decided by the server, which also enforces them
   must_change_password?: boolean;  // someone else chose it
 }

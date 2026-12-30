@@ -36,6 +36,7 @@ services:
       CREDITMIND_DATABASE_URL: postgresql://creditmind_app:${APP_DB_PASSWORD}@db:5432/creditmind
       CREDITMIND_DOCS: "off"
       # off unless set in .env; see docs/MPESA.md
+      CREDITMIND_REQUIRE_TWO_STEP: ${CREDITMIND_REQUIRE_TWO_STEP:-true}
       CREDITMIND_MPESA: ${CREDITMIND_MPESA:-off}
       CREDITMIND_SMS: ${CREDITMIND_SMS:-off}
       CREDITMIND_ID_KEY: ${CREDITMIND_ID_KEY:-}

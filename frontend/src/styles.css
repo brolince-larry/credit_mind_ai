@@ -394,7 +394,9 @@ td button.danger { color: var(--bad); border-color: var(--bad); }
 .monthbars .well { display: flex; align-items: flex-end; justify-content: center; width: 100%; height: 160px; border-bottom: 1px solid var(--line); }
 .monthbars .column { width: min(28px, 70%); background: var(--c1); border-radius: 4px 4px 0 0; }
 .monthbars .value { font-size: 12px; font-weight: 600; }
-main.signin .card { text-align: left; }
+/* one thing to do before the app opens: a single centred column */
+.gate { max-width: 460px; min-height: 100vh; margin: 0 auto; padding: 32px 16px; display: flex; flex-direction: column; justify-content: center; }
+.gate > button { align-self: flex-start; }
 
 /* moving between pages: the menu stays, the page eases in */
 @keyframes ease-in { from { opacity: 0; transform: translateY(6px); } }

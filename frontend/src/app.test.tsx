@@ -246,6 +246,8 @@ describe("account security", () => {
     await userEvent.type(screen.getByLabelText("Six-digit code"), "123456");
     await userEvent.click(screen.getByRole("button", { name: "Turn on" }));
     expect(await screen.findByText("aaaaa-bbbbb")).toBeTruthy();
+    expect(onChange).not.toHaveBeenCalled(); // not until the recovery codes are saved
+    await userEvent.click(screen.getByRole("button", { name: "I have saved them" }));
     expect(onChange).toHaveBeenCalledWith({ ...user, two_step: true });
   });
 });
@@ -688,5 +690,15 @@ describe("fraud flags", () => {
     expect(api.reviewFlag).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Yes, dismiss it" }));
     expect(api.reviewFlag).toHaveBeenCalledWith("shared_id-1", "dismissed", "Typing mistake");
+  });
+});
+
+describe("required two-step sign-in", () => {
+  it("opens nothing else until it is set up", async () => {
+    reply(200, { username: "olive", role: "officer", two_step: false, two_step_required: true, permissions: ["assess", "view"] });
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Set up two-step sign-in" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Customers" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
   });
 });

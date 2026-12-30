@@ -46,7 +46,9 @@ customers, but can create an account for another role and sign in with it before
 
 Five failed attempts lock an account for 15
 minutes (`enable NAME` unlocks it).
-Each user can change their password and turn on two-step sign-in under **Account security**. If someone
+Every staff account must set up two-step sign-in, with an authenticator app, before anything else opens. To
+switch that off for local development, set `CREDITMIND_REQUIRE_TWO_STEP=false`. API keys are not covered, so
+give them only to scripts. Passwords are changed under **Account security**. If someone
 loses both their phone and recovery codes, run `manage_users.py reset-two-step NAME`. Sign-in is limited
 to 10 attempts a minute, and all API calls to 300 a minute, per client address. Sessions end after 30 idle minutes or 8 hours. Sign-ins, failures
 and account changes are recorded in the `auth_events` table.
@@ -84,6 +86,5 @@ it.** Copy backups to another machine.
 
 ## Before real applicant data
 
-This setup is a sound starting point, not a finished production system. Still needed: single sign-on, required
-two-step sign-in, a forced password change for new accounts, encrypted disks,
+This setup is a sound starting point, not a finished production system. Still needed: single sign-on, encrypted disks,
 off-server copies of backups, a data retention policy, and an independent security review.

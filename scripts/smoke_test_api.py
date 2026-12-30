@@ -2,7 +2,8 @@
 
 Needs the server running, artifacts/example_request.json from
 scripts/make_example_request.py 100002, and a way in: either CREDITMIND_USER and
-CREDITMIND_PASSWORD (an officer account), or the server's CREDITMIND_API_KEY.
+CREDITMIND_PASSWORD (an officer account), or the server's CREDITMIND_API_KEY. If the account uses two-step
+sign-in, set CREDITMIND_CODE to the current code from its authenticator app.
 
 For an https address with a private certificate, set CREDITMIND_CA_CERT to it.
 """
@@ -68,11 +69,13 @@ def main():
     with httpx.Client(**options) as client:
         if user and password:
             browser = {"X-CreditMind": "1"}
-            signed_in = client.post("/v1/session", json={"username": user, "password": password},
-                                    headers=browser)
+            credentials = {"username": user, "password": password, "code": os.environ.get("CREDITMIND_CODE")}
+            signed_in = client.post("/v1/session", json=credentials, headers=browser)
             report("sign in", signed_in.status_code == 200, f"HTTP {signed_in.status_code}")
             if signed_in.status_code != 200:
                 sys.exit(1)
+            if signed_in.json().get("two_step_required") and not signed_in.json()["two_step"]:
+                raise SystemExit("Set up two-step sign-in for this account first.")
             client.headers.update(browser)  # the client keeps the session cookie itself
             auth = {}
         else:

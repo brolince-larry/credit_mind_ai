@@ -158,7 +158,8 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
                cookie_secure: bool = True, docs: bool = True, notice_settings: dict | None = None,
                reference: dict | None = None, catalogue: Catalogue | None = None, mpesa=None,
                fairness: dict | None = None, sms=None, id_key: str | None = None,
-               require_id: bool = False, assistant=None, assistant_daily: int = DAILY_LIMIT) -> FastAPI:
+               require_id: bool = False, assistant=None, assistant_daily: int = DAILY_LIMIT,
+               require_two_step: bool = False) -> FastAPI:
     app = FastAPI(title="CreditMind AI", version="0.5.0", docs_url="/docs" if docs else None,
                   redoc_url=None, openapi_url="/openapi.json" if docs else None)
     # per client address: password checks are expensive and are what gets attacked
@@ -195,8 +196,12 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
                     return User(name, role or OFFICER)
         elif auth and (user := auth.user_for(token)):  # people, in a browser
             require_browser_header(request)
-            if user.must_change and request.url.path not in ("/v1/session", "/v1/account/password"):
+            own = ("/v1/session", "/v1/account/password")  # open however unfinished the account is
+            if user.must_change and request.url.path not in own:
                 raise HTTPException(403, "Choose your own password first.")
+            setup = ("/v1/account/two-step/setup", "/v1/account/two-step/enable")
+            if require_two_step and not user.two_step and request.url.path not in own + setup:
+                raise HTTPException(403, "Set up two-step sign-in first.")
             return user
         raise HTTPException(401, "Sign in, or send a valid X-API-Key header.")
 
@@ -275,6 +280,7 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
 
     def describe(user: User) -> dict:
         return {"username": user.name, "role": user.role, "two_step": user.two_step,
+                "two_step_required": require_two_step,
                 "must_change_password": user.must_change, "permissions": permissions_of(user.role)}
 
     @app.get("/v1/session")
@@ -328,6 +334,8 @@ def create_app(service: AssessmentService, api_keys: dict[str, str], store, auth
 
     @app.post("/v1/account/two-step/disable", status_code=204, dependencies=guarded)
     def disable_two_step(body: Password, who=Depends(own_account), service: AuthService = Depends(accounts)):
+        if require_two_step:
+            raise HTTPException(409, "Two-step sign-in is required here, so it stays on.")
         if not service.disable_two_step(*who, body.password):
             raise HTTPException(400, wrong_password)
         return Response(status_code=204)
@@ -449,6 +457,7 @@ def load_mpesa_settings(path: Path) -> None:
     for line in path.read_text(encoding="utf-8").splitlines():
         name, separator, value = line.partition("=")
         if separator and name.startswith(("CREDITMIND_DATABASE_URL", "CREDITMIND_MPESA","CREDITMIND_SMS", "CREDITMIND_ID_KEY", "CREDITMIND_REQUIRE_ID",
+                                        "CREDITMIND_REQUIRE_TWO_STEP",
                                         "CREDITMIND_ASSISTANT", "GEMINI_API_KEY")) and value.strip():
             os.environ.setdefault(name.strip(), value.strip())
 
@@ -478,4 +487,6 @@ def create_default_app() -> FastAPI:
         id_key=os.environ.get("CREDITMIND_ID_KEY"),
         # on unless switched off: money should not leave for someone nobody has identified
         require_id=os.environ.get("CREDITMIND_REQUIRE_ID", "true").lower() != "false",
+        # on unless switched off: a stolen password alone must not open customer records
+        require_two_step=os.environ.get("CREDITMIND_REQUIRE_TWO_STEP", "true").lower() != "false",
     )

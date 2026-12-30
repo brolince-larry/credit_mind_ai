@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createApi, type Badges, type Permission, type User } from "./api";
-import AccountPage, { PasswordCard } from "./components/AccountPage";
+import AccountPage, { PasswordCard, TwoStepCard } from "./components/AccountPage";
 import ApplicationForm from "./components/ApplicationForm";
 import AssessmentPage from "./components/AssessmentPage";
 import Collections from "./components/Collections";
@@ -96,7 +96,8 @@ function Screens() {
     api.session().then(setUser, () => setUser(null));
   }, [api]);
 
-  const viewer = !!user?.permissions.includes("view") && !user.must_change_password;
+  const needsTwoStep = !!user?.two_step_required && !user.two_step;
+  const viewer = !!user?.permissions.includes("view") && !user.must_change_password && !needsTwoStep;
   useEffect(() => { // counts beside the menu, refreshed on each page change
     if (viewer) api.badges().then(setBadges, () => setBadges(undefined));
   }, [api, viewer, route.page]);
@@ -117,10 +118,20 @@ function Screens() {
   // someone else chose this password, so nothing else opens until it is replaced
   if (user.must_change_password) {
     return (
-      <main className="signin">
+      <main className="gate account-forms">
         <h1>Choose your own password</h1>
         <p className="hint">Your account was made with a temporary password.</p>
         <PasswordCard api={api} onChanged={() => setUser({ ...user, must_change_password: false })} />
+        <button type="button" onClick={signOut}>Sign out</button>
+      </main>
+    );
+  }
+  if (needsTwoStep) {
+    return (
+      <main className="gate account-forms">
+        <h1>Set up two-step sign-in</h1>
+        <p className="hint">It is required for every staff account. You need a phone with an authenticator app.</p>
+        <TwoStepCard api={api} user={user} onChange={setUser} />
         <button type="button" onClick={signOut}>Sign out</button>
       </main>
     );

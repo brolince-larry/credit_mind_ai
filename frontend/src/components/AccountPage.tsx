@@ -79,7 +79,7 @@ export function PasswordCard({ api, onChanged }: { api: Api; onChanged?: () => v
   );
 }
 
-function TwoStepCard({ api, user, onChange }: { api: Api; user: User; onChange: (user: User) => void }) {
+export function TwoStepCard({ api, user, onChange }: { api: Api; user: User; onChange: (user: User) => void }) {
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [setup, setSetup] = useState<{ secret: string; qr: string }>();
@@ -93,9 +93,14 @@ function TwoStepCard({ api, user, onChange }: { api: Api; user: User; onChange: 
         <p className="success">Two-step sign-in is on.</p>
         <p><strong>Save these recovery codes now.</strong> Each works once if you lose your phone, and they are not shown again.</p>
         <ul className="codes">{recovery.map((c) => <li key={c}>{c}</li>)}</ul>
-        <button type="button" onClick={() => setRecovery(undefined)}>I have saved them</button>
+        {/* the account counts as set up only now, so the codes cannot vanish under the reader */}
+        <button type="button" onClick={() => { setRecovery(undefined); onChange({ ...user, two_step: true }); }}>
+          I have saved them
+        </button>
       </>
     );
+  } else if (user.two_step && user.two_step_required) {
+    body = <p className="success">On. It is required for every staff account.</p>;
   } else if (user.two_step) {
     body = (
       <Action button="Turn off" send={async () => {
@@ -117,7 +122,6 @@ function TwoStepCard({ api, user, onChange }: { api: Api; user: User; onChange: 
         setSetup(undefined);
         setCode("");
         setRecovery(recovery_codes);
-        onChange({ ...user, two_step: true });
       }}>
         <p>1. Scan this with an authenticator app, such as Google Authenticator or Microsoft Authenticator.</p>
         <img className="qr" src={setup.qr} alt="QR code for your authenticator app" />

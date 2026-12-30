@@ -158,3 +158,34 @@ def test_rate_limiter_recovers_and_separates_callers(clock):
     assert limiter.retry_after("b") == 0
     clock.now += 60
     assert limiter.retry_after("a") == 0
+
+
+@pytest.fixture
+def strict(service, accounts, clock):  # noqa: F811
+    return create_app(service, {"script": "k"}, MemoryStore(), AuthService(accounts, clock), require_two_step=True)
+
+
+def test_nothing_opens_until_two_step_is_set_up(strict, clock):
+    client = TestClient(strict, base_url="https://testserver")
+    sign_in(client)
+    client.headers.update(BROWSER)
+    refused = client.get("/v1/fields")
+    assert refused.status_code == 403 and "two-step" in refused.json()["detail"]
+    session = client.get("/v1/session").json()
+    assert session["two_step_required"] and not session["two_step"]
+
+    with_two_step(client, clock)
+    assert client.get("/v1/fields").status_code == 200
+
+
+def test_required_two_step_cannot_be_switched_off(strict, clock):
+    client = TestClient(strict, base_url="https://testserver")
+    sign_in(client)
+    client.headers.update(BROWSER)
+    with_two_step(client, clock)
+    assert post(client, "two-step/disable", password=PASSWORD).status_code == 409
+    assert client.get("/v1/session").json()["two_step"]
+
+
+def test_scripts_with_api_keys_are_not_asked_for_a_code(strict):
+    assert TestClient(strict).get("/v1/fields", headers={"X-API-Key": "k"}).status_code == 200
